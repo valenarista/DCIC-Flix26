@@ -1,0 +1,33 @@
+name: dcicflix26
+
+services:
+  mongo:
+    image: mongo:8.0.34
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-root}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-dcicflix-root}
+      MONGO_GATEWAY_PASSWORD: ${MONGO_GATEWAY_PASSWORD:-gateway}
+      MONGO_CURATOR_PASSWORD: ${MONGO_CURATOR_PASSWORD:-curator}
+      MONGO_INGEST_PASSWORD: ${MONGO_INGEST_PASSWORD:-ingest}
+      MONGO_RECOMMENDER_PASSWORD: ${MONGO_RECOMMENDER_PASSWORD:-recommender}
+      MONGO_ASSISTANT_PASSWORD: ${MONGO_ASSISTANT_PASSWORD:-assistant}
+    volumes:
+      - mongo-data:/data/db
+      - ./dataset:/dataset:ro
+      - ./infra/mongo/initdb:/docker-entrypoint-initdb.d:ro
+    networks: [data_net]
+    healthcheck:
+      # Conectar por hostname evita dar "healthy" con el mongod temporal del initdb,
+      # que escucha solo en localhost.
+      test: ["CMD-SHELL", "mongosh --quiet --host $$(hostname) --eval 'db.adminCommand({ping: 1}).ok' | grep -q 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+      start_period: 120s
+    restart: unless-stopped
+
+networks:
+  data_net: { internal: true }
+
+volumes:
+  mongo-data:
