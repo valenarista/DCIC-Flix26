@@ -11,6 +11,9 @@ if [ "${1:-}" != "--no-up" ]; then
 fi
 
 # Sano = corriendo (y healthy si define healthcheck) o terminado con exit 0.
+# Los de un solo uso siguen "corriendo" mientras trabajan (ollama-init descarga el modelo):
+# solo cuentan cuando terminan.
+ONE_SHOT="curator ollama-init"
 echo "Esperando a que los servicios estén sanos (máx. ${WAIT_SECONDS}s)..."
 deadline=$(( $(date +%s) + WAIT_SECONDS ))
 while :; do
@@ -21,7 +24,11 @@ while :; do
     state=${rest%%|*}; rest=${rest#*|}
     health=${rest%%|*}; exit_code=${rest#*|}
     case "$state" in
-      running) [ -z "$health" ] || [ "$health" = healthy ] || pending="$pending $service" ;;
+      running)
+        case " $ONE_SHOT " in
+          *" $service "*) pending="$pending $service" ;;
+          *) [ -z "$health" ] || [ "$health" = healthy ] || pending="$pending $service" ;;
+        esac ;;
       exited) [ "$exit_code" = 0 ] || failed="$failed $service" ;;
       *) pending="$pending $service" ;;
     esac
