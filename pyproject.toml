@@ -1,5 +1,5 @@
-# Configuración común de herramientas. Cada servicio la hereda con
-# `extend = "../../pyproject.toml"` en su propio [tool.ruff].
+# Configuración común de herramientas. Ruff ignora los pyproject.toml sin [tool.ruff],
+# así que los servicios usan esta sin repetirla.
 
 [tool.ruff]
 target-version = "py312"
@@ -7,6 +7,9 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B", "SIM", "ASYNC"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "dcicflix_shared"]
 
 [tool.pytest.ini_options]
 addopts = "-ra --strict-markers"

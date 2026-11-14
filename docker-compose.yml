@@ -1,5 +1,15 @@
 name: dcicflix26
 
+x-backend-env: &backend-env
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  RABBITMQ_URL: amqp://${RABBITMQ_USER:-dcicflix}:${RABBITMQ_PASSWORD:-dcicflix}@rabbitmq:5672/
+
+x-python-healthcheck: &python-healthcheck
+  test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
+  interval: 5s
+  timeout: 3s
+  retries: 20
+
 services:
   mongo:
     image: mongo:8.0.34
@@ -26,8 +36,39 @@ services:
       start_period: 120s
     restart: unless-stopped
 
+  rabbitmq:
+    image: rabbitmq:4.1.7-management
+    hostname: rabbitmq   # el nombre de nodo define el directorio de datos
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-dcicflix}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-dcicflix}
+    volumes: [rabbitmq-data:/var/lib/rabbitmq]
+    networks: [msg_net]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+
+  gateway:
+    build: { context: ./services/gateway, additional_contexts: { shared: ./shared } }
+    environment:
+      <<: *backend-env
+      MONGO_URI: mongodb://gateway:${MONGO_GATEWAY_PASSWORD:-gateway}@mongo:27017/?authSource=admin
+    networks: [edge_net, svc_net, msg_net, data_net]
+    depends_on:
+      mongo: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    healthcheck: *python-healthcheck
+    restart: unless-stopped
+
 networks:
+  edge_net: {}
+  svc_net: { internal: true }
+  msg_net: { internal: true }
   data_net: { internal: true }
 
 volumes:
   mongo-data:
+  rabbitmq-data:

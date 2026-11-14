@@ -57,7 +57,7 @@ services/<nombre>/
 
 ```bash
 pre-commit run --all-files          # ruff, formato y checks básicos
-cd services/<nombre> && uv run pytest
+cd services/<nombre> && uv run python -m pytest   # `python -m` pone el servicio en sys.path
 docker compose build
 ```
 
