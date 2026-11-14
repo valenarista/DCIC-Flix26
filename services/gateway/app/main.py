@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from app.config import Settings
 from app.errors import register_error_handlers
 from app.middleware import request_id_middleware
-from app.routers import health, status
+from app.routers import assistant, audit, catalog, health, interactions, recommendations, status
 from dcicflix_shared.logging import setup_logging
 from dcicflix_shared.messaging import connect_broker, declare_topology, open_channel
 from dcicflix_shared.mongo import connect_mongo
@@ -44,4 +44,12 @@ app = FastAPI(
 app.middleware("http")(request_id_middleware)
 register_error_handlers(app)
 app.include_router(health.router)
-app.include_router(status.router)
+for router in (
+    status.router,
+    catalog.router,
+    interactions.router,
+    recommendations.router,
+    audit.router,
+    assistant.router,
+):
+    app.include_router(router)

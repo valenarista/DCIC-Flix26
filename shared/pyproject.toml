@@ -9,9 +9,15 @@ dependencies = [
   "pymongo==4.19.0",
 ]
 
+[dependency-groups]
+dev = ["pytest==9.2.0"]
+
 [build-system]
 requires = ["uv_build==0.13.6"]
 build-backend = "uv_build"
 
 [tool.uv.build-backend]
 module-root = ""
+
+[tool.deptry]
+known_first_party = ["dcicflix_shared"]

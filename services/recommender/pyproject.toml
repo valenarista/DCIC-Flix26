@@ -12,3 +12,10 @@ dependencies = [
 # La ruta relativa es la misma dentro del Dockerfile (/opt/services/app -> /opt/shared).
 [tool.uv.sources]
 dcicflix-shared = { path = "../../shared" }
+
+# uvicorn lo ejecuta el CMD del Dockerfile, no se importa.
+[tool.deptry]
+known_first_party = ["app"]
+
+[tool.deptry.per_rule_ignores]
+DEP002 = ["uvicorn"]

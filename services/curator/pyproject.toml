@@ -9,3 +9,6 @@ dependencies = [
 # La ruta relativa es la misma dentro del Dockerfile (/opt/services/app -> /opt/shared).
 [tool.uv.sources]
 dcicflix-shared = { path = "../../shared" }
+
+[tool.deptry]
+known_first_party = ["app"]
