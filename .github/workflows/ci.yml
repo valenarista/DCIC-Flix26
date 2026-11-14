@@ -11,6 +11,10 @@ permissions:
 jobs:
   changes:
     runs-on: ubuntu-latest
+    # En PRs paths-filter lista los archivos por la API de GitHub y necesita este permiso.
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       python: ${{ steps.filter.outputs.python }}
       frontend: ${{ steps.filter.outputs.frontend }}
