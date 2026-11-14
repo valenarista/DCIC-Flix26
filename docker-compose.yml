@@ -51,13 +51,81 @@ services:
       retries: 30
     restart: unless-stopped
 
+  ollama:
+    image: ollama/ollama:0.40.13
+    volumes: [ollama-models:/root/.ollama]
+    networks: [llm_net, egress_net]
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+  ollama-init:
+    image: ollama/ollama:0.40.13
+    entrypoint: ["/bin/sh", "/init/pull-model.sh"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+      LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b}
+    volumes: [./infra/ollama:/init:ro]
+    networks: [llm_net]
+    depends_on:
+      ollama: { condition: service_healthy }
+    restart: "no"
+
+  curator:
+    build: { context: ./services/curator, additional_contexts: { shared: ./shared } }
+    environment:
+      <<: *backend-env
+      MONGO_URI: mongodb://curator:${MONGO_CURATOR_PASSWORD:-curator}@mongo:27017/?authSource=admin
+    networks: [data_net, msg_net, llm_net]
+    depends_on:
+      mongo: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    restart: on-failure   # job: exit 0 al terminar; si falla, reanuda
+
+  ingest-worker:
+    build: { context: ./services/ingest-worker, additional_contexts: { shared: ./shared } }
+    environment:
+      <<: *backend-env
+      MONGO_URI: mongodb://ingest:${MONGO_INGEST_PASSWORD:-ingest}@mongo:27017/?authSource=admin
+    networks: [data_net, msg_net]
+    depends_on:
+      mongo: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    restart: unless-stopped
+
+  recommender:
+    build: { context: ./services/recommender, additional_contexts: { shared: ./shared } }
+    environment:
+      <<: *backend-env
+      MONGO_URI: mongodb://recommender:${MONGO_RECOMMENDER_PASSWORD:-recommender}@mongo:27017/?authSource=admin
+    networks: [data_net, msg_net, svc_net]
+    depends_on:
+      mongo: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    healthcheck: *python-healthcheck
+    restart: unless-stopped
+
+  assistant:
+    build: { context: ./services/assistant, additional_contexts: { shared: ./shared } }
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      MONGO_URI: mongodb://assistant:${MONGO_ASSISTANT_PASSWORD:-assistant}@mongo:27017/?authSource=admin
+    networks: [data_net, svc_net, llm_net]
+    depends_on:
+      mongo: { condition: service_healthy }
+    healthcheck: *python-healthcheck
+    restart: unless-stopped
+
   gateway:
     build: { context: ./services/gateway, additional_contexts: { shared: ./shared } }
     environment:
       <<: *backend-env
       MONGO_URI: mongodb://gateway:${MONGO_GATEWAY_PASSWORD:-gateway}@mongo:27017/?authSource=admin
     networks: [edge_net, svc_net, msg_net, data_net]
-    depends_on:
+    depends_on:   # no depende de recommender ni assistant: debe arrancar igual y degradar
       mongo: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
     healthcheck: *python-healthcheck
@@ -68,7 +136,10 @@ networks:
   svc_net: { internal: true }
   msg_net: { internal: true }
   data_net: { internal: true }
+  llm_net: { internal: true }
+  egress_net: {}
 
 volumes:
   mongo-data:
   rabbitmq-data:
+  ollama-models:
