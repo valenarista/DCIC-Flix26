@@ -139,13 +139,15 @@ docker compose exec frontend wget -q -O- http://gateway:8000/health  # debe resp
 | `mongo-data` | `/data/db` | Define cold vs. warm start: el initdb de Mongo solo corre si está vacío |
 | `rabbitmq-data` | `/var/lib/rabbitmq` | Mensajes persistentes sobreviven reinicios (requiere `hostname` fijo, ver §4.6) |
 | `ollama-models` | `/root/.ollama` | El modelo se descarga una sola vez |
-| `recommender-models` | `/models` | Artefactos entrenados versionados: warm start en segundos |
+| `recommender-models` | `/models` | Artefactos entrenados versionados: warm start en segundos. **No existe en M0**: lo agrega B en M1 junto con el entrenamiento |
 
 `docker compose down -v` borra todo y vuelve a un cold start completo (incluida la descarga del modelo). Para resetear solo los datos durante el desarrollo: `docker volume rm dcicflix26_mongo-data dcicflix26_recommender-models`.
 
 ### 3.5 Esqueleto de `docker-compose.yml`
 
 Es un punto de partida para la semana 0, no la versión final. Las credenciales por defecto son de desarrollo y se pueden sobrescribir con un `.env` (opcional, ignorado por git).
+
+> **Diferencias del `docker-compose.yml` real de M0 respecto de este esqueleto:** el `recommender` no monta `recommender-models` y ni `curator` ni `assistant` reciben variables `LLM_*` (se agregan en el hito que las usa: M1 para `shared/llm.py`). El `assistant` solo usa `LOG_LEVEL` y `MONGO_URI`.
 
 ```yaml
 name: dcicflix26
@@ -398,6 +400,8 @@ GET /api/status
 | `READY` | Sí | Sí | Sí | Sí | Sí | Completo |
 | `DEGRADED` | Sí | Fallback a populares | Sí (va a la cola) | Según assistant | Según assistant | Completo |
 
+> **Estado en M0:** el gateway deriva solo `CURATING`, `INDEXING` y `READY`. `DEGRADED` (sondeo del `/ready` del recommender y fallback a populares) llega con el gateway real en M1.
+
 La restricción se aplica en **dos capas**: la UI deshabilita, y el gateway rechaza con `503` + `Retry-After` y código `CATALOG_NOT_READY` aunque alguien llame la API a mano.
 
 ### 4.4 Secuencia del arranque en frío
@@ -501,7 +505,7 @@ APIs internas (no expuestas al navegador):
 | `ingest.interactions.dlq` | quorum, durable | dlx / `interaction.submit` | — | Inspección; se cuenta en logs y métricas |
 | `recommender.catalog` | quorum, durable | events / `catalog.cleaned` | recommender | Si el recomendador estaba caído, el evento lo espera |
 | `recommender.interactions` | quorum, durable | events / `interaction.persisted` | recommender | Actualización incremental |
-| `gateway.status.<instancia>` | clásica, exclusiva, auto-delete | events / `catalog.#`, `curation.#`, `recommender.#` | gateway | Alimenta el SSE |
+| `gateway.status.<instancia>` | clásica, exclusiva, auto-delete | events / `catalog.#`, `curation.#`, `recommender.#` | gateway | Alimenta el SSE. `declare_topology()` no la declara: cada instancia del gateway la crea al implementar el SSE real (M1) |
 
 **Sobre de mensaje** (igual para comandos y eventos):
 
@@ -789,7 +793,7 @@ dcic-flix26/
 ├── PLAN.md                      # este documento (luego pasa a docs/)
 ├── AGENTS.md                    # convenciones para humanos y asistentes de IA
 ├── docker-compose.yml
-├── docker-compose.dev.yml       # solo desarrollo: puertos de debug, UI de RabbitMQ
+├── docker-compose.dev.yml       # solo desarrollo: puertos de debug, UI de RabbitMQ (no existe aún; se crea cuando haga falta)
 ├── .env.example                 # opcional: el sistema funciona sin .env
 ├── .editorconfig  .gitignore  .dockerignore  .pre-commit-config.yaml
 ├── pyproject.toml               # config común de ruff y pytest
@@ -802,10 +806,11 @@ dcic-flix26/
 │       ├── config.py            # base de pydantic-settings
 │       ├── logging.py           # logs JSON homogéneos (ts, level, service, msg, correlation_id)
 │       ├── mongo.py             # cliente con reintentos
+│       ├── retry.py             # retry_with_backoff, usado por mongo.py y messaging.py
 │       ├── messaging.py         # conexión, declare_topology(), publish con confirms
 │       ├── state.py             # lectura/escritura tipada de system_state
 │       ├── llm.py               # cliente LLM, salida JSON validada, reintentos, caché
-│       └── contracts/           # modelos Pydantic de mensajes y documentos
+│       └── contracts/           # modelos Pydantic de mensajes y documentos (en v0 los ids son strings hex; A decide si pasan a ObjectId)
 ├── services/
 │   ├── gateway/
 │   │   ├── Dockerfile  pyproject.toml  uv.lock
@@ -854,7 +859,7 @@ El paquete `shared/` entra a cada imagen con `build.additional_contexts` de Comp
 - Regla de oro: quien abre el PR tiene que poder explicar cada línea. El reviewer puede preguntar cualquier cosa y el PR no se mergea hasta que la respuesta sea convincente.
 - Nada de pegar bloques generados sin adaptar: se eliminan comentarios del tipo “Here we…”, código de ejemplo y manejos de error que no aplican.
 
-**Plantilla de servicio Python** (idéntica en los cinco): `app/main.py`, `app/config.py` (hereda de `shared`), `app/routers/` o `app/handlers/`, `tests/`; Dockerfile multi-stage con `uv`, usuario no-root, `.dockerignore`; endpoints `/health` y `/ready`.
+**Plantilla de servicio Python** (idéntica en los cinco): `app/main.py`, `app/config.py` (hereda de `shared`), `app/routers/` o `app/handlers/`, `tests/`; Dockerfile multi-stage con `uv`, usuario no-root, `.dockerignore`; endpoints `/health` y `/ready`. En M0 la carpeta `tests/` solo existe donde ya hay lógica (`shared` y `gateway`): cada servicio la crea con su primera prueba. El `/ready` del assistant solo chequea Mongo hasta que use el LLM.
 
 **CI (GitHub Actions):** `ruff check`, `ruff format --check`, `pytest` por servicio, ESLint + `tsc`, `deptry` y `knip`, y `docker compose build`.
 
@@ -885,9 +890,9 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 
 #### Integrante A — Datos y curación (`Alejo`)
 
-- [ ] **M0** Inspeccionar `dataset/` y definir con C la estrategia de init de Mongo (D5).
+- [x] **M0** Inspeccionar `dataset/` y definir con C la estrategia de init de Mongo (D5). *(hecho por C: `dataset/` se monta de solo lectura y el script de la cátedra corre sobre una copia temporal)*
 - [ ] **M0** Benchmark de modelos en Ollama sobre CPU: segundos por reseña y exactitud sobre 50 reseñas etiquetadas → elegir modelo (D3).
-- [ ] **M0** Borrador de esquemas limpios (`movie`, `review`, `audit_event`) en `shared/contracts`.
+- [ ] **M0** Borrador de esquemas limpios (`movie`, `review`, `audit_event`) en `shared/contracts`. *(C dejó un borrador v0 en `documents.py`; A lo revisa y lo ajusta)*
 - [ ] **M1** Diagnóstico del crudo → lista definitiva de anomalías, incluidas las no enumeradas en el enunciado.
 - [ ] **M1** Reglas M01–M07 y R01–R06 con tests unitarios.
 - [ ] **M1** Escritura de `audit_runs` / `audit_events`, staging + rename, `system_state` y evento `catalog.cleaned`.
@@ -899,8 +904,8 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 
 #### Integrante B — Recomendación y chat (`Arista`)
 
-- [ ] **M0** Esqueleto de `recommender` con endpoints stub (populares) para destrabar el frontend.
-- [ ] **M0** Esqueleto de `assistant` (servicio, health, uso del cliente LLM de `shared`).
+- [ ] **M0** Esqueleto de `recommender` con endpoints stub (populares) para destrabar el frontend. *(C dejó solo `/health` y `/ready`; las respuestas de ejemplo de recomendaciones salen hoy del gateway)*
+- [ ] **M0** Esqueleto de `assistant` (servicio, health, uso del cliente LLM de `shared`). *(servicio y `/health`/`/ready` hechos por C; falta el uso del cliente LLM, que depende de `shared/llm.py` de A en M1)*
 - [ ] **M1** Carga del catálogo limpio, prior bayesiano, TF-IDF y similares precomputados por bloques.
 - [ ] **M1** Ciclo de vida: espera de `catalog.cleaned`, entrenamiento, artefactos versionados, warm start, `recommender.ready`.
 - [ ] **M2** SVD, co-visualización, fusión híbrida, MMR y explicaciones.
@@ -912,15 +917,15 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 
 #### Integrante C — Plataforma, mensajería y frontend (`Fede`)
 
-- [ ] **M0** Repo: estructura, `AGENTS.md`, pre-commit, CI, plantilla de PR, tablero y milestones.
-- [ ] **M0** *Walking skeleton*: los diez servicios en versión mínima con redes y healthchecks; `docker compose up --build` levanta todo.
-- [ ] **M0** `shared/`: config, logging, mongo, messaging (`declare_topology`), state.
-- [ ] **M0** OpenAPI inicial del gateway con respuestas stub.
+- [ ] **M0** Repo: estructura, `AGENTS.md`, pre-commit, CI, plantilla de PR, tablero y milestones. *(hecho salvo el tablero y los milestones de GitHub; el CI se confirma al abrir el PR de M0)*
+- [x] **M0** *Walking skeleton*: los diez servicios en versión mínima con redes y healthchecks; `docker compose up --build` levanta todo.
+- [x] **M0** `shared/`: config, logging, mongo, messaging (`declare_topology`), state.
+- [x] **M0** OpenAPI inicial del gateway con respuestas stub.
 - [ ] **M1** Gateway: catálogo (adaptador tolerante para el crudo y lectura del limpio), status + SSE, conmutación de catálogo, flags.
 - [ ] **M1** Mensajería: publish con confirms, `ingest-worker` idempotente, DLQ, `interaction_log`, `interaction.persisted`.
 - [ ] **M1** Frontend: layout, kit de componentes, catálogo con filtros y búsqueda, ficha, reseñas paginadas, selector de usuario, banner de estado.
 - [ ] **M2** Formulario voto+reseña con estados pendiente/publicada y bloqueo por fase en UI y API.
-- [ ] **M2** `check_network_isolation.sh`, `smoke_test.sh` y prueba de resiliencia de mensajes.
+- [ ] **M2** `check_network_isolation.sh`, `smoke_test.sh` y prueba de resiliencia de mensajes. *(los dos scripts ya existen desde M0; queda la prueba de resiliencia)*
 - [ ] **M3** Pulido responsivo, warm start medido, prueba en clon limpio, secciones del README y diagramas.
 
 ### 12.4 Contratos de integración entre integrantes
@@ -978,7 +983,7 @@ Se ejecuta completo en M3 y de nuevo el 07/12, siempre sobre un `git clone` limp
 - [ ] `docker compose up --build` levanta todo sin ningún paso manual. Tiempo de cold start medido: ___ min.
 - [ ] Durante `CURATING`: catálogo, carátulas, sinopsis y reseñas previas navegables; banner visible; recomendaciones y votos bloqueados en la UI **y** en la API (`503 CATALOG_NOT_READY`).
 - [ ] Al terminar la curación, la UI se desbloquea sola, sin recargar.
-- [ ] Warm start (`docker compose down` + `up`): `READY` en menos de 10 s; el log del curator dice que no reprocesa.
+- [ ] Warm start (`docker compose down` + `up`): `READY` en menos de 10 s; el log del curator dice que no reprocesa. *(con el esqueleto de M0 el warm start mide 23 s; ver `LIMITACIONES.md`)*
 - [ ] `docker compose down -v` + `up` vuelve a un cold start completo.
 - [ ] `check_network_isolation.sh` pasa: el frontend no resuelve ni alcanza `mongo`.
 - [ ] `bench_latency.py`: p95 < 100 ms en recomendaciones y similares, medido a través de nginx.
