@@ -131,6 +131,19 @@ services:
     healthcheck: *python-healthcheck
     restart: unless-stopped
 
+  frontend:
+    build: ./frontend
+    ports: ["${FRONTEND_PORT:-8080}:80"]
+    networks: [edge_net]
+    depends_on:
+      gateway: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
 networks:
   edge_net: {}
   svc_net: { internal: true }

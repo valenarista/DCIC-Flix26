@@ -19,3 +19,19 @@ repos:
       - id: ruff-check
         args: [--fix]
       - id: ruff-format
+
+  # Requieren `npm ci` en frontend/ (los hooks usan las versiones fijadas del lockfile).
+  - repo: local
+    hooks:
+      - id: frontend-prettier
+        name: prettier (frontend)
+        entry: npm --prefix frontend run format:check
+        language: system
+        files: ^frontend/
+        pass_filenames: false
+      - id: frontend-eslint
+        name: eslint (frontend)
+        entry: npm --prefix frontend run lint
+        language: system
+        files: ^frontend/
+        pass_filenames: false
