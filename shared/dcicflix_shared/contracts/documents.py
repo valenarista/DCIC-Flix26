@@ -1,55 +1,86 @@
 """Documentos limpios de MongoDB (PLAN.md §5.3).
 
-BORRADOR: A los ajusta en M1 cuando el diagnóstico defina las anomalías reales.
-Los ids son strings hexadecimales (como viajan por la API y los mensajes); si en Mongo
-quedan como ObjectId, la conversión es del curator."""
+Los escribe el curator y los leen gateway, recommender y assistant. Los ids se guardan
+como strings hexadecimales también en Mongo, así el documento y el contrato coinciden
+sin conversiones; al leer, `_id` se acepta como alias de `id`. Los rangos son los que
+la validación final del curator exige como postcondición (PLAN.md §6.1, paso 9)."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal, Self
 
-from pydantic import BaseModel, Field
+from pydantic import AliasChoices, BaseModel, Field, model_validator
+
+YEAR_MIN = 1880
+YEAR_MAX = 2026
+
+ObjectIdHex = Annotated[str, Field(pattern=r"^[0-9a-f]{24}$")]
+DocumentId = Annotated[ObjectIdHex, Field(validation_alias=AliasChoices("_id", "id"))]
+RuleId = Annotated[str, Field(pattern=r"^([MRL]\d{2}|UNCLASSIFIED)$")]
 
 
 class Imdb(BaseModel):
-    rating: float | None = None
-    votes: int | None = None
+    rating: float | None = Field(default=None, ge=0, le=10)
+    votes: int | None = Field(default=None, ge=0)
     id: int | None = None
 
 
+class Awards(BaseModel):
+    wins: int = Field(default=0, ge=0)
+    nominations: int = Field(default=0, ge=0)
+    text: str | None = None
+
+
 class Movie(BaseModel):
-    id: str
-    title: str
-    year: int | None = None
-    runtime: int | None = None
+    id: DocumentId
+    title: str = Field(min_length=1)
+    year: int | None = Field(default=None, ge=YEAR_MIN, le=YEAR_MAX)
+    runtime: int | None = Field(default=None, gt=0)
     genres: list[str] = []
     directors: list[str] = []
+    writers: list[str] = []
     cast: list[str] = []
+    countries: list[str] = []
+    languages: list[str] = []
+    rated: str | None = None
     plot: str | None = None
     fullplot: str | None = None
     poster: str | None = None
     released: datetime | None = None
     imdb: Imdb = Imdb()
-    merged_from: list[str] = []
+    awards: Awards = Awards()
+    merged_from: list[ObjectIdHex] = []
 
 
 class Review(BaseModel):
-    id: str
+    id: DocumentId
     user_id: str
-    movie_id: str
+    user_name: str
+    movie_id: ObjectIdHex
     rating: int | None = Field(default=None, ge=1, le=5)
-    rating_source: Literal["original", "llm", "user"]
-    text: str
+    rating_source: Literal["original", "llm", "user"] | None
+    text: str | None = None
     date: datetime
     source: Literal["seed", "user"]
     interaction_id: str | None = None
 
+    @model_validator(mode="after")
+    def check_rating_and_text(self) -> Self:
+        """Sin rating solo sobrevive una reseña que L01 no pudo resolver, y por eso tiene
+        texto. Un voto con comentario basura conserva el rating sin texto (D4)."""
+        if (self.rating is None) != (self.rating_source is None):
+            raise ValueError("rating and rating_source must be both set or both null")
+        if self.rating is None and self.text is None:
+            raise ValueError("a review needs a rating or a text")
+        return self
+
 
 class AuditEvent(BaseModel):
     run_id: str
-    rule: str
+    rule: RuleId
     entity: Literal["movie", "review"]
-    entity_id: str
-    action: Literal["updated", "deleted", "merged", "imputed", "remapped"]
+    entity_id: ObjectIdHex
+    # flagged: detectado pero no corregido (fecha ambigua, UNCLASSIFIED, L01 sin resolver).
+    action: Literal["updated", "deleted", "merged", "imputed", "remapped", "flagged"]
     before: dict
     after: dict
     evidence: dict | None = None
