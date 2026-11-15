@@ -1,0 +1,25 @@
+# Reemplazar los placeholders por los usuarios reales de GitHub (A, B y C de PLAN.md §12).
+# En CODEOWNERS gana la última regla que coincide: lo general va primero.
+
+# C — plataforma, mensajería y frontend: todo lo que no se asigna abajo
+*  @usuario-c
+
+# A — datos y curación
+/services/curator/                                  @usuario-a
+/infra/ollama/                                      @usuario-a
+/services/gateway/app/routers/audit.py             @usuario-a
+/frontend/src/features/audit/                       @usuario-a
+/frontend/src/features/translation/                 @usuario-a
+
+# B — recomendación y chat
+/services/recommender/                              @usuario-b
+/services/assistant/                                @usuario-b
+/services/gateway/app/routers/recommendations.py   @usuario-b
+/frontend/src/features/recommendations/             @usuario-b
+/frontend/src/features/chat/                        @usuario-b
+
+# translate sigue siendo de A aunque viva dentro de assistant/ (regla posterior a la de B)
+/services/assistant/app/translate/                  @usuario-a
+
+# Contratos: los tres tienen que aprobar
+/shared/dcicflix_shared/contracts/                  @usuario-a @usuario-b @usuario-c
