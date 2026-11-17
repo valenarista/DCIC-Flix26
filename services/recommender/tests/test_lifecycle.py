@@ -275,7 +275,7 @@ async def test_cold_start_waiting_then_catalog_cleaned_to_ready(tmp_path, patche
         await broker.queues[RECOMMENDER_CATALOG_QUEUE].callback(msg)
 
         assert msg.acked is True
-        assert coordinator._executor is not None
+        assert coordinator._executor is None
         assert db.recorded_states == ["waiting", "training", "ready"]
         assert RecommenderModel.has_artifact(tmp_path, "cur-20261120-1800")
         assert app.state.model is not None

@@ -84,6 +84,7 @@ class LifecycleCoordinator:
         self._consume_channel: AbstractRobustChannel | None = None
         self._publish_channel: AbstractRobustChannel | None = None
         self._executor: ProcessPoolExecutor | None = None
+        self._training_slot = asyncio.Lock()
 
         # Serializa los fold-in y el swap de modelo: una interacción nunca se aplica a
         # medias entre el modelo viejo y el nuevo. Mientras no hay modelo cargado (o se
@@ -293,18 +294,23 @@ class LifecycleCoordinator:
                 self._snapshot_at = time.monotonic()
             catalog = await load_clean_catalog(self._db)
 
-            if self._executor is None:
+            # Un proceso por entrenamiento y de a uno: un worker ocioso retiene la memoria
+            # pico del entrenamiento (~260 MiB medidos sobre el seed) hasta que muere.
+            async with self._training_slot:
                 self._executor = ProcessPoolExecutor(
                     max_workers=1, mp_context=multiprocessing.get_context("spawn")
                 )
-            loop = asyncio.get_running_loop()
-            artifact_path = await loop.run_in_executor(
-                self._executor,
-                train_and_save_artifact,
-                catalog,
-                catalog_version,
-                str(self._models_dir),
-            )
+                try:
+                    artifact_path = await asyncio.get_running_loop().run_in_executor(
+                        self._executor,
+                        train_and_save_artifact,
+                        catalog,
+                        catalog_version,
+                        str(self._models_dir),
+                    )
+                finally:
+                    self._executor.shutdown(wait=False)
+                    self._executor = None
 
             model = await asyncio.to_thread(RecommenderModel.load, Path(artifact_path))
             async with self._lock:
