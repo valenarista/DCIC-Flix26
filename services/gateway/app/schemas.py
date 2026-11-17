@@ -51,6 +51,14 @@ class Recommendation(BaseModel):
     explanation: str | None = None
 
 
+class RecommendationList(BaseModel):
+    """`fallback` indica populares genéricos: usuario sin historial o recommender caído."""
+
+    items: list[Recommendation]
+    fallback: bool
+    model_version: str | None = None
+
+
 class RuleCount(BaseModel):
     rule: str
     description: str
