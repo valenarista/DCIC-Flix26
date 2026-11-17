@@ -15,7 +15,9 @@ RUN useradd --system --uid 10001 --no-create-home app \
     && mkdir -p /models && chown app:app /models
 COPY --from=builder /opt/services/app /opt/services/app
 WORKDIR /opt/services/app
-ENV PATH="/opt/services/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
+# surprise crea su carpeta de datos al importarse y el usuario app no tiene home.
+ENV PATH="/opt/services/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1 \
+    SURPRISE_DATA_FOLDER=/tmp/surprise_data
 USER app
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--no-access-log"]
