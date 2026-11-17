@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from datetime import datetime
 
 from pymongo.asynchronous.database import AsyncDatabase
 
@@ -28,6 +29,8 @@ class ReviewRecord:
     user_id: str
     movie_id: str
     rating: int
+    date: datetime
+    imputed: bool = False
 
 
 @dataclass(slots=True)
@@ -72,6 +75,8 @@ async def load_clean_catalog(db: AsyncDatabase) -> CatalogSnapshot:
                 user_id=review.user_id.strip(),
                 movie_id=review.movie_id,
                 rating=review.rating,
+                date=review.date,
+                imputed=review.rating_source == "llm",
             )
         )
 

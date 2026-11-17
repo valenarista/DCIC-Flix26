@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import pickle
-import re
 import shutil
 import time
 from collections import defaultdict
@@ -11,10 +10,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
-from scipy.sparse import csr_matrix, load_npz, save_npz
+from scipy.sparse import load_npz, save_npz
 from sklearn.feature_extraction.text import TfidfVectorizer
 
-from app.catalog import CatalogSnapshot, MovieRecord
+from app.catalog import CatalogSnapshot
+from app.collaborative import RatingRow, covisitation, train_svd
+from app.content import build_soup, fit_tfidf, top_k_neighbors
+from app.hybrid import SIMILAR_BY_COVIS, HybridIndex, blend_similar, rank_for_user
+from app.popularity import bayesian_prior, popular_by_genre
 from dcicflix_shared.contracts.recommender import (
     ModelInfoResponse,
     RecommendedItem,
@@ -23,13 +26,17 @@ from dcicflix_shared.contracts.recommender import (
     UserRecommendationsResponse,
 )
 
-TOP_K_SIMILAR = 50
-TOP_K_USER = 50
-BLOCK_SIZE = 256
-BAYESIAN_SMOOTHING_M = 5.0
-IMDB_VOTES_CAP = 200.0
-IMDB_VOTE_SCALE = 0.05
-TOKEN_RE = re.compile(r"\s+")
+# El nombre del archivo versiona el formato: un artefacto de una versión anterior del
+# código no se encuentra y se reentrena, en lugar de fallar al deserializarlo.
+STATE_FILE = "state-v2.pkl"
+TFIDF_FILE = "tfidf.npz"
+META_FILE = "meta.json"
+CARD_CAST = 5
+
+REASON_POPULAR = "Popular en el catálogo"
+REASON_COVIS = "La valoraron alto los mismos usuarios"
+REASON_SIMILAR_CONTENT = "Trama y géneros parecidos"
+REASON_SEARCH = "Coincidencia de contenido"
 
 
 @dataclass(slots=True)
@@ -38,179 +45,13 @@ class MovieCard:
     title: str
     year: int | None
     poster: str | None
-
-
-def _normalize_token(text: str) -> str:
-    return TOKEN_RE.sub("_", text.strip().lower())
-
-
-def _build_soup(movie: MovieRecord) -> str:
-    genres = [_normalize_token(g) for g in movie.genres if g.strip()]
-    directors = [_normalize_token(d) for d in movie.directors if d.strip()]
-    cast = [_normalize_token(c) for c in movie.cast[:5] if c.strip()]
-    tokens = genres * 2 + directors * 2 + cast
-    body = movie.plot.strip() if movie.plot and movie.plot.strip() else movie.title
-    return f"{' '.join(tokens)} {body}".strip()
-
-
-def _compute_bayesian_scores(
-    movies: list[MovieRecord],
-    ratings_by_idx: dict[int, list[int]],
-) -> tuple[np.ndarray, list[int]]:
-    n_movies = len(movies)
-    if n_movies == 0:
-        return np.zeros(0, dtype=np.float32), []
-
-    raw_v = np.zeros(n_movies, dtype=np.float64)
-    raw_sum = np.zeros(n_movies, dtype=np.float64)
-
-    for idx, movie in enumerate(movies):
-        comm_ratings = ratings_by_idx.get(idx, [])
-        comm_cnt = float(len(comm_ratings))
-        comm_total = float(sum(comm_ratings))
-
-        imdb_eff = 0.0
-        imdb_total = 0.0
-        if movie.imdb_rating is not None and movie.imdb_votes:
-            imdb_eff = min(float(movie.imdb_votes), IMDB_VOTES_CAP) * IMDB_VOTE_SCALE
-            imdb_rating_5 = 1.0 + 0.4 * float(movie.imdb_rating)
-            imdb_total = imdb_eff * imdb_rating_5
-
-        raw_v[idx] = comm_cnt + imdb_eff
-        raw_sum[idx] = comm_total + imdb_total
-
-    has_votes = raw_v > 0
-    global_c = float(raw_sum[has_votes].sum() / raw_v[has_votes].sum()) if has_votes.any() else 3.5
-
-    weighted_r = np.where(has_votes, raw_sum / np.maximum(raw_v, 1e-9), global_c)
-    wr = (raw_v / (raw_v + BAYESIAN_SMOOTHING_M)) * weighted_r + (
-        BAYESIAN_SMOOTHING_M / (raw_v + BAYESIAN_SMOOTHING_M)
-    ) * global_c
-    bayes_norm = np.clip((wr - 1.0) / 4.0, 0.0, 1.0).astype(np.float32)
-    popular_order = [int(i) for i in np.argsort(-bayes_norm, kind="mergesort")]
-    return bayes_norm, popular_order
-
-
-def _compute_tfidf_and_similar(
-    soups: list[str],
-    top_k: int = TOP_K_SIMILAR,
-    block_size: int = BLOCK_SIZE,
-) -> tuple[TfidfVectorizer | None, csr_matrix, list[list[tuple[int, float]]]]:
-    n_movies = len(soups)
-    if n_movies == 0:
-        return None, csr_matrix((0, 0), dtype=np.float32), []
-
-    min_df = 2 if n_movies >= 100 else 1
-    stop_words = "english" if n_movies >= 100 else None
-    vectorizer = TfidfVectorizer(
-        ngram_range=(1, 2),
-        min_df=min_df,
-        max_features=50_000,
-        stop_words=stop_words,
-        dtype=np.float32,
-    )
-    try:
-        tfidf = vectorizer.fit_transform(soups).tocsr()
-    except ValueError:
-        return None, csr_matrix((n_movies, 0), dtype=np.float32), [[] for _ in range(n_movies)]
-
-    actual_k = min(top_k, n_movies - 1)
-    if actual_k <= 0:
-        return vectorizer, tfidf, [[] for _ in range(n_movies)]
-
-    similar_top_k: list[list[tuple[int, float]]] = [[] for _ in range(n_movies)]
-    tfidf_t = tfidf.T.tocsr()
-
-    # Similitud coseno por bloques para no materializar la matriz densa N x N.
-    for start in range(0, n_movies, block_size):
-        end = min(start + block_size, n_movies)
-        sims = (tfidf[start:end] @ tfidf_t).toarray()
-        for local_i in range(end - start):
-            sims[local_i, start + local_i] = -1.0
-
-        candidate_idx = np.argpartition(sims, -actual_k, axis=1)[:, -actual_k:]
-        row_idx = np.arange(end - start)[:, None]
-        candidate_scores = sims[row_idx, candidate_idx]
-        order = np.argsort(-candidate_scores, axis=1)
-        sorted_idx = candidate_idx[row_idx, order]
-        sorted_scores = candidate_scores[row_idx, order]
-
-        for local_i in range(end - start):
-            neighbors: list[tuple[int, float]] = []
-            for j, score in zip(sorted_idx[local_i], sorted_scores[local_i], strict=True):
-                s = float(score)
-                if s > 0.0:
-                    neighbors.append((int(j), round(s, 6)))
-            similar_top_k[start + local_i] = neighbors
-
-    return vectorizer, tfidf, similar_top_k
-
-
-def _precompute_user_recommendations(
-    user_ratings: dict[str, list[tuple[int, int]]],
-    cards: list[MovieCard],
-    bayes_norm: np.ndarray,
-    popular_order: list[int],
-    similar_top_k: list[list[tuple[int, float]]],
-    top_k: int = TOP_K_USER,
-) -> dict[str, list[tuple[int, float, str]]]:
-    user_top_k: dict[str, list[tuple[int, float, str]]] = {}
-
-    for user_id, ratings in user_ratings.items():
-        seen = {idx for idx, _ in ratings}
-        anchors = [(idx, r) for idx, r in ratings if r >= 4]
-        if not anchors:
-            anchors = [(idx, r) for idx, r in ratings if r >= 3]
-        anchors.sort(key=lambda pair: (pair[1], float(bayes_norm[pair[0]])), reverse=True)
-
-        candidate_scores: dict[int, float] = defaultdict(float)
-        best_anchor: dict[int, tuple[float, int]] = {}
-
-        for anchor_idx, rating in anchors:
-            weight = float(rating) / 5.0
-            for neighbor_idx, sim in similar_top_k[anchor_idx]:
-                if neighbor_idx in seen:
-                    continue
-                contrib = sim * weight
-                candidate_scores[neighbor_idx] += contrib
-                prev = best_anchor.get(neighbor_idx)
-                if prev is None or contrib > prev[0]:
-                    best_anchor[neighbor_idx] = (contrib, anchor_idx)
-
-        ranked: list[tuple[int, float, str]] = []
-        if candidate_scores:
-            max_affinity = max(candidate_scores.values())
-            for cand_idx, raw_aff in candidate_scores.items():
-                aff_norm = raw_aff / max_affinity if max_affinity > 0 else 0.0
-                score = round(0.8 * aff_norm + 0.2 * float(bayes_norm[cand_idx]), 6)
-                anchor_title = cards[best_anchor[cand_idx][1]].title
-                ranked.append((cand_idx, score, f"Porque valoraste alto {anchor_title}"))
-            ranked.sort(key=lambda item: item[1], reverse=True)
-            ranked = ranked[:top_k]
-
-        picked = {item[0] for item in ranked}
-        if len(ranked) < top_k:
-            for pop_idx in popular_order:
-                if pop_idx in seen or pop_idx in picked:
-                    continue
-                ranked.append(
-                    (
-                        pop_idx,
-                        round(float(bayes_norm[pop_idx]), 6),
-                        "Popular en el catálogo",
-                    )
-                )
-                picked.add(pop_idx)
-                if len(ranked) >= top_k:
-                    break
-
-        user_top_k[user_id] = ranked
-
-    return user_top_k
+    genres: list[str]
+    directors: list[str]
+    cast: list[str]
 
 
 class RecommenderModel:
-    """Modelo en memoria para serving < 20 ms: prior bayesiano + contenido TF-IDF."""
+    """Híbrido precomputado (PLAN.md §7): un request es un lookup en memoria."""
 
     def __init__(
         self,
@@ -218,82 +59,117 @@ class RecommenderModel:
         info: ModelInfoResponse,
         cards: list[MovieCard],
         id_to_idx: dict[str, int],
-        popular_order: list[int],
-        bayes_norm: np.ndarray,
-        similar_top_k: list[list[tuple[int, float]]],
+        index: HybridIndex,
+        similar_idx: np.ndarray,
+        similar_score: np.ndarray,
+        similar_kind: np.ndarray,
+        user_ratings: dict[str, dict[int, int]],
         user_top_k: dict[str, list[tuple[int, float, str]]],
         vectorizer: TfidfVectorizer | None,
-        tfidf_matrix: csr_matrix,
     ) -> None:
         self.info = info
         self.cards = cards
         self.id_to_idx = id_to_idx
-        self.popular_order = popular_order
-        self.bayes_norm = bayes_norm
-        self.similar_top_k = similar_top_k
+        self.index = index
+        self.similar_idx = similar_idx
+        self.similar_score = similar_score
+        self.similar_kind = similar_kind
+        self.user_ratings = user_ratings
         self.user_top_k = user_top_k
         self.vectorizer = vectorizer
-        self.tfidf_matrix = tfidf_matrix
 
     @classmethod
-    def train(cls, catalog: CatalogSnapshot, catalog_version: str) -> RecommenderModel:
+    def train(
+        cls,
+        catalog: CatalogSnapshot,
+        catalog_version: str,
+        *,
+        svd_grid: dict[str, list[float]] | None = None,
+    ) -> RecommenderModel:
         t0 = time.perf_counter()
-        cards: list[MovieCard] = []
-        id_to_idx: dict[str, int] = {}
-        soups: list[str] = []
-
-        for idx, movie in enumerate(catalog.movies):
-            cards.append(
-                MovieCard(
-                    movie_id=movie.movie_id,
-                    title=movie.title,
-                    year=movie.year,
-                    poster=movie.poster,
-                )
+        cards = [
+            MovieCard(
+                movie_id=m.movie_id,
+                title=m.title,
+                year=m.year,
+                poster=m.poster,
+                genres=list(m.genres),
+                directors=list(m.directors),
+                cast=list(m.cast[:CARD_CAST]),
             )
-            id_to_idx[movie.movie_id] = idx
-            soups.append(_build_soup(movie))
+            for m in catalog.movies
+        ]
+        id_to_idx = {card.movie_id: idx for idx, card in enumerate(cards)}
 
         ratings_by_idx: dict[int, list[int]] = defaultdict(list)
-        user_ratings: dict[str, list[tuple[int, int]]] = defaultdict(list)
+        user_ratings: dict[str, dict[int, int]] = defaultdict(dict)
+        rows: list[RatingRow] = []
         for review in catalog.reviews:
-            movie_idx = id_to_idx.get(review.movie_id)
-            if movie_idx is None:
+            idx = id_to_idx.get(review.movie_id)
+            if idx is None:
                 continue
-            ratings_by_idx[movie_idx].append(review.rating)
-            user_ratings[review.user_id].append((movie_idx, review.rating))
+            ratings_by_idx[idx].append(review.rating)
+            user_ratings[review.user_id][idx] = review.rating
+            rows.append(RatingRow(review.user_id, idx, review.rating, review.imputed))
 
-        bayes_norm, popular_order = _compute_bayesian_scores(catalog.movies, ratings_by_idx)
-        vectorizer, tfidf_matrix, similar_top_k = _compute_tfidf_and_similar(soups)
-        user_top_k = _precompute_user_recommendations(
-            user_ratings, cards, bayes_norm, popular_order, similar_top_k
+        prior, popular_order = bayesian_prior(catalog.movies, ratings_by_idx)
+        vectorizer, tfidf = fit_tfidf([build_soup(m) for m in catalog.movies])
+        content_idx, content_score = top_k_neighbors(tfidf)
+        svd = train_svd(rows, len(cards), svd_grid)
+        covis_idx, covis_score, covis_support = covisitation(user_ratings, len(cards))
+        similar_idx, similar_score, similar_kind = blend_similar(
+            content_idx, content_score, covis_idx, covis_score, covis_support, tfidf
         )
+        index = HybridIndex(
+            titles=[card.title for card in cards],
+            genres=[card.genres for card in cards],
+            prior=prior,
+            popular_order=popular_order,
+            genre_popular=popular_by_genre(catalog.movies, popular_order),
+            content_idx=content_idx,
+            content_score=content_score,
+            tfidf=tfidf,
+            svd=svd,
+        )
+        user_top_k = {
+            user_id: rank_for_user(index, ratings, svd.user_params(user_id) if svd else None)
+            for user_id, ratings in user_ratings.items()
+        }
+
+        components = ["bayesian_popularity", "tfidf_content", "covisitation", "hybrid_mmr"]
+        metrics = {
+            "vocab_size": float(tfidf.shape[1]),
+            "rated_movies": float(len(ratings_by_idx)),
+            "covis_movies": float((covis_idx[:, 0] >= 0).sum()) if len(cards) else 0.0,
+        }
+        if svd is not None:
+            components.insert(2, "svd")
+            metrics.update({f"svd_{name}": value for name, value in svd.params.items()})
+            if svd.cv_rmse is not None:
+                metrics["svd_cv_rmse"] = round(svd.cv_rmse, 4)
 
         trained_at = datetime.now(UTC)
-        train_seconds = round(time.perf_counter() - t0, 4)
-        model_version = f"rec-{catalog_version}-{trained_at.strftime('%Y%m%d%H%M%S')}"
+        metrics["train_seconds"] = round(time.perf_counter() - t0, 4)
         info = ModelInfoResponse(
-            model_version=model_version,
+            model_version=f"rec-{catalog_version}-{trained_at.strftime('%Y%m%d%H%M%S')}",
             catalog_version=catalog_version,
             trained_at=trained_at,
-            components=["bayesian_popularity", "tfidf_content"],
+            components=components,
             catalog_size=len(cards),
             user_count=len(user_top_k),
-            metrics={
-                "vocab_size": float(tfidf_matrix.shape[1]),
-                "train_seconds": train_seconds,
-            },
+            metrics=metrics,
         )
         return cls(
             info=info,
             cards=cards,
             id_to_idx=id_to_idx,
-            popular_order=popular_order,
-            bayes_norm=bayes_norm,
-            similar_top_k=similar_top_k,
+            index=index,
+            similar_idx=similar_idx,
+            similar_score=similar_score,
+            similar_kind=similar_kind,
+            user_ratings=dict(user_ratings),
             user_top_k=user_top_k,
             vectorizer=vectorizer,
-            tfidf_matrix=tfidf_matrix,
         )
 
     def _to_item(self, idx: int, score: float, reason: str | None) -> RecommendedItem:
@@ -310,21 +186,15 @@ class RecommenderModel:
     def recommend_for_user(self, user_id: str, k: int) -> UserRecommendationsResponse:
         precomputed = self.user_top_k.get(user_id)
         if precomputed is not None:
-            items = [self._to_item(idx, score, reason) for idx, score, reason in precomputed[:k]]
             return UserRecommendationsResponse(
                 user_id=user_id,
                 model_version=self.info.model_version,
                 fallback=False,
-                items=items,
+                items=[self._to_item(idx, score, reason) for idx, score, reason in precomputed[:k]],
             )
-
         items = [
-            self._to_item(
-                idx,
-                round(float(self.bayes_norm[idx]), 6),
-                "Popular en el catálogo",
-            )
-            for idx in self.popular_order[:k]
+            self._to_item(int(idx), round(float(self.index.prior[idx]), 6), REASON_POPULAR)
+            for idx in self.index.popular_order[:k]
         ]
         return UserRecommendationsResponse(
             user_id=user_id,
@@ -333,51 +203,51 @@ class RecommenderModel:
             items=items,
         )
 
+    def _similar_reason(self, source: int, target: int, kind: int) -> str:
+        if kind == SIMILAR_BY_COVIS:
+            return REASON_COVIS
+        a, b = self.cards[source], self.cards[target]
+        director = next((d for d in b.directors if d in a.directors), None)
+        if director:
+            return f"Mismo director: {director}"
+        actor = next((c for c in b.cast if c in a.cast), None)
+        if actor:
+            return f"Con {actor}"
+        return REASON_SIMILAR_CONTENT
+
     def similar_movies(self, movie_id: str, k: int) -> SimilarMoviesResponse:
         idx = self.id_to_idx.get(movie_id)
         if idx is None:
             raise KeyError(movie_id)
-        items = [
-            self._to_item(neighbor_idx, score, "Similitud de contenido")
-            for neighbor_idx, score in self.similar_top_k[idx][:k]
-        ]
+        items: list[RecommendedItem] = []
+        for target, score, kind in zip(
+            self.similar_idx[idx], self.similar_score[idx], self.similar_kind[idx], strict=True
+        ):
+            if target < 0 or len(items) == k:
+                break
+            target = int(target)
+            items.append(
+                self._to_item(
+                    target, round(float(score), 6), self._similar_reason(idx, target, kind)
+                )
+            )
         return SimilarMoviesResponse(
-            movie_id=movie_id,
-            model_version=self.info.model_version,
-            items=items,
+            movie_id=movie_id, model_version=self.info.model_version, items=items
         )
 
     def search(self, query: str, k: int) -> SearchResponse:
-        if self.vectorizer is None or self.tfidf_matrix.shape[0] == 0:
-            return SearchResponse(
-                query=query,
-                model_version=self.info.model_version,
-                items=[],
-            )
-        q_vec = self.vectorizer.transform([query])
-        sims = (self.tfidf_matrix @ q_vec.T).toarray().ravel()
-        matched_idx = np.flatnonzero(sims > 0.0)
-        if matched_idx.size == 0:
-            return SearchResponse(
-                query=query,
-                model_version=self.info.model_version,
-                items=[],
-            )
-        blended = 0.85 * sims[matched_idx] + 0.15 * self.bayes_norm[matched_idx]
+        tfidf = self.index.tfidf
+        if self.vectorizer is None or tfidf.shape[0] == 0:
+            return SearchResponse(query=query, model_version=self.info.model_version, items=[])
+        sims = (tfidf @ self.vectorizer.transform([query]).T).toarray().ravel()
+        matched = np.flatnonzero(sims > 0.0)
+        blended = 0.85 * sims[matched] + 0.15 * self.index.prior[matched]
         order = np.argsort(-blended, kind="mergesort")[:k]
         items = [
-            self._to_item(
-                int(matched_idx[pos]),
-                round(float(blended[pos]), 6),
-                "Coincidencia de contenido",
-            )
+            self._to_item(int(matched[pos]), round(float(blended[pos]), 6), REASON_SEARCH)
             for pos in order
         ]
-        return SearchResponse(
-            query=query,
-            model_version=self.info.model_version,
-            items=items,
-        )
+        return SearchResponse(query=query, model_version=self.info.model_version, items=items)
 
     @staticmethod
     def artifact_dir(models_dir: Path, catalog_version: str) -> Path:
@@ -395,11 +265,11 @@ class RecommenderModel:
     @classmethod
     def has_artifact(cls, models_dir: Path, catalog_version: str) -> bool:
         target = cls.artifact_dir(models_dir, catalog_version)
-        meta_path = target / "meta.json"
+        meta_path = target / META_FILE
         if not (
             meta_path.is_file()
-            and (target / "state.pkl").is_file()
-            and (target / "tfidf.npz").is_file()
+            and (target / STATE_FILE).is_file()
+            and (target / TFIDF_FILE).is_file()
         ):
             return False
         try:
@@ -417,19 +287,27 @@ class RecommenderModel:
         tmp_dir.mkdir(parents=True, exist_ok=True)
 
         try:
+            index = self.index
             state = {
                 "cards": self.cards,
                 "id_to_idx": self.id_to_idx,
-                "popular_order": self.popular_order,
-                "bayes_norm": self.bayes_norm,
-                "similar_top_k": self.similar_top_k,
+                "prior": index.prior,
+                "popular_order": index.popular_order,
+                "genre_popular": index.genre_popular,
+                "content_idx": index.content_idx,
+                "content_score": index.content_score,
+                "svd": index.svd,
+                "similar_idx": self.similar_idx,
+                "similar_score": self.similar_score,
+                "similar_kind": self.similar_kind,
+                "user_ratings": self.user_ratings,
                 "user_top_k": self.user_top_k,
                 "vectorizer": self.vectorizer,
             }
-            with (tmp_dir / "state.pkl").open("wb") as f:
+            with (tmp_dir / STATE_FILE).open("wb") as f:
                 pickle.dump(state, f, protocol=pickle.HIGHEST_PROTOCOL)
-            save_npz(tmp_dir / "tfidf.npz", self.tfidf_matrix, compressed=False)
-            (tmp_dir / "meta.json").write_text(self.info.model_dump_json(), encoding="utf-8")
+            save_npz(tmp_dir / TFIDF_FILE, index.tfidf, compressed=False)
+            (tmp_dir / META_FILE).write_text(self.info.model_dump_json(), encoding="utf-8")
 
             if target.exists():
                 backup = models_dir / f".old-{target.name}-{int(time.time() * 1000)}"
@@ -441,27 +319,38 @@ class RecommenderModel:
         except Exception:
             shutil.rmtree(tmp_dir, ignore_errors=True)
             raise
-
         return target
 
     @classmethod
     def load(cls, artifact_path: Path) -> RecommenderModel:
         info = ModelInfoResponse.model_validate_json(
-            (artifact_path / "meta.json").read_text(encoding="utf-8")
+            (artifact_path / META_FILE).read_text(encoding="utf-8")
         )
-        with (artifact_path / "state.pkl").open("rb") as f:
+        with (artifact_path / STATE_FILE).open("rb") as f:
             state = pickle.load(f)
-        tfidf_matrix = load_npz(artifact_path / "tfidf.npz").tocsr()
+        cards: list[MovieCard] = state["cards"]
+        index = HybridIndex(
+            titles=[card.title for card in cards],
+            genres=[card.genres for card in cards],
+            prior=state["prior"],
+            popular_order=state["popular_order"],
+            genre_popular=state["genre_popular"],
+            content_idx=state["content_idx"],
+            content_score=state["content_score"],
+            tfidf=load_npz(artifact_path / TFIDF_FILE).tocsr(),
+            svd=state["svd"],
+        )
         return cls(
             info=info,
-            cards=state["cards"],
+            cards=cards,
             id_to_idx=state["id_to_idx"],
-            popular_order=state["popular_order"],
-            bayes_norm=state["bayes_norm"],
-            similar_top_k=state["similar_top_k"],
+            index=index,
+            similar_idx=state["similar_idx"],
+            similar_score=state["similar_score"],
+            similar_kind=state["similar_kind"],
+            user_ratings=state["user_ratings"],
             user_top_k=state["user_top_k"],
             vectorizer=state["vectorizer"],
-            tfidf_matrix=tfidf_matrix,
         )
 
 
