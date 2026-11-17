@@ -61,7 +61,7 @@ jobs:
         include:
           - { project: shared, source: dcicflix_shared, tests: true }
           - { project: services/gateway, source: app, tests: true }
-          - { project: services/recommender, source: app, tests: false }
+          - { project: services/recommender, source: app, tests: true }
           - { project: services/assistant, source: app, tests: false }
           - { project: services/ingest-worker, source: app, tests: false }
           - { project: services/curator, source: app, tests: false }

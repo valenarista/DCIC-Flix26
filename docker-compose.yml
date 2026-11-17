@@ -101,6 +101,7 @@ services:
     environment:
       <<: *backend-env
       MONGO_URI: mongodb://recommender:${MONGO_RECOMMENDER_PASSWORD:-recommender}@mongo:27017/?authSource=admin
+    volumes: [recommender-models:/models]
     networks: [data_net, msg_net, svc_net]
     depends_on:
       mongo: { condition: service_healthy }
@@ -156,3 +157,4 @@ volumes:
   mongo-data:
   rabbitmq-data:
   ollama-models:
+  recommender-models:
