@@ -48,6 +48,7 @@ class MovieCard:
     genres: list[str]
     directors: list[str]
     cast: list[str]
+    imdb_rating: float | None
 
 
 class RecommenderModel:
@@ -96,6 +97,7 @@ class RecommenderModel:
                 genres=list(m.genres),
                 directors=list(m.directors),
                 cast=list(m.cast[:CARD_CAST]),
+                imdb_rating=m.imdb_rating,
             )
             for m in catalog.movies
         ]
@@ -179,6 +181,8 @@ class RecommenderModel:
             title=card.title,
             year=card.year,
             poster=card.poster,
+            genres=card.genres,
+            imdb_rating=card.imdb_rating,
             score=score,
             reason=reason,
         )

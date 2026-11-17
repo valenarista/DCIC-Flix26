@@ -6,10 +6,14 @@ from pydantic import BaseModel, Field
 
 
 class RecommendedItem(BaseModel):
+    """Trae lo necesario para pintar la tarjeta: el gateway no consulta Mongo por ítem."""
+
     movie_id: str = Field(min_length=1)
     title: str = Field(min_length=1)
     year: int | None = None
     poster: str | None = None
+    genres: list[str] = []
+    imdb_rating: float | None = None
     score: float
     reason: str | None = None
 

@@ -116,6 +116,8 @@ def test_similar_movies_explain_shared_director():
     assert MOVIES[1].movie_id in items
     assert MOVIES[2].movie_id in items
     assert items[MOVIES[1].movie_id].reason == "Mismo director: Christopher Nolan"
+    assert items[MOVIES[1].movie_id].genres == ["Sci-Fi", "Drama"]
+    assert items[MOVIES[1].movie_id].imdb_rating == 8.7
 
 
 def test_search_matches_tfidf_content():
