@@ -4,6 +4,7 @@ from scipy.sparse import csr_matrix
 from app import hybrid
 from app.collaborative import SvdFactors
 from app.hybrid import (
+    REASON_POPULAR,
     REASON_SVD,
     SIMILAR_BY_CONTENT,
     SIMILAR_BY_COVIS,
@@ -12,6 +13,7 @@ from app.hybrid import (
     blend_similar,
     content_affinity,
     mmr_select,
+    preferred_genres,
     rank_for_user,
 )
 
@@ -122,3 +124,34 @@ def test_blend_similar_promotes_covisited_pairs_only_where_they_exist():
     assert score[0, 0] > 0.5
     assert list(idx[1]) == [0, 2]
     assert np.allclose(score[1], [0.5, 0.3])
+
+
+def test_rank_with_only_negative_ratings_preserves_relative_penalties():
+    index = _index()
+    assert preferred_genres(index, {0: 1}) == []
+
+    ranked = rank_for_user(index, {0: 1}, None, k=5)
+    scores = {idx: score for idx, score, _ in ranked}
+    reasons = [reason for _, _, reason in ranked]
+
+    assert scores[2] > scores[1]
+    assert all(reason == REASON_POPULAR for reason in reasons)
+
+
+def test_blend_similar_does_not_penalize_covisited_strong_content_neighbor():
+    tfidf = csr_matrix(
+        np.array([[1.0, 0.0, 0.0], [0.8, 0.6, 0.0], [0.8, 0.0, 0.6]], dtype=np.float32)
+    )
+    content_idx = np.array([[1, 2], [0, 2], [0, 1]], dtype=np.int32)
+    content_score = np.array([[0.8, 0.8], [0.8, 0.64], [0.8, 0.64]], dtype=np.float32)
+    covis_idx = np.array([[2], [-1], [-1]], dtype=np.int32)
+    covis_score = np.array([[0.3], [0.0], [0.0]], dtype=np.float32)
+    covis_support = np.array([[10], [0], [0]], dtype=np.int16)
+
+    idx, score, kind = blend_similar(
+        content_idx, content_score, covis_idx, covis_score, covis_support, tfidf, k=2
+    )
+
+    assert list(idx[0]) == [2, 1]
+    assert score[0, 0] > 0.8
+    assert kind[0, 0] == SIMILAR_BY_CONTENT

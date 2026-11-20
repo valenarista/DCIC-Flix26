@@ -124,6 +124,14 @@ def test_search_matches_tfidf_content():
     assert res.items[0].movie_id == MOVIES[1].movie_id
 
 
+def test_search_matches_title_and_people_even_with_plot():
+    model = RecommenderModel.train(_sample_catalog(), "cur-1")
+    assert model.search("Inception", k=2).items[0].movie_id == MOVIES[0].movie_id
+    nolan = {item.movie_id for item in model.search("Christopher Nolan", k=5).items}
+    assert nolan == {MOVIES[0].movie_id, MOVIES[1].movie_id, MOVIES[2].movie_id}
+    assert model.search("John David Washington", k=2).items[0].movie_id == MOVIES[2].movie_id
+
+
 def test_train_with_enough_ratings_adds_svd_with_cross_validation():
     rng = np.random.default_rng(7)
     reviews = [

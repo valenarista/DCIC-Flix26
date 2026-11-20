@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.sparse import csr_matrix
+from scipy.sparse import csr_matrix, diags
 from surprise import SVD, Dataset, Reader
 from surprise.dataset import DatasetAutoFolds
 from surprise.model_selection import GridSearchCV, KFold
@@ -188,7 +188,7 @@ def covisitation(
     )
     item_counts = np.asarray(liked.sum(axis=0)).ravel()
     co = (liked.T @ liked).tocsr()
-    co.setdiag(0)
+    co = (co - diags(co.diagonal(), format="csr")).tocsr()
     co.data[co.data < COVIS_MIN_SUPPORT] = 0
     co.eliminate_zeros()
 

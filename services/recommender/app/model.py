@@ -15,7 +15,7 @@ from sklearn.feature_extraction.text import TfidfVectorizer
 
 from app.catalog import CatalogSnapshot
 from app.collaborative import RatingRow, covisitation, train_svd
-from app.content import build_soup, fit_tfidf, top_k_neighbors
+from app.content import build_soup, expand_search_query, fit_tfidf, top_k_neighbors
 from app.hybrid import SIMILAR_BY_COVIS, HybridIndex, blend_similar, rank_for_user
 from app.popularity import bayesian_prior, popular_by_genre
 from dcicflix_shared.contracts.recommender import (
@@ -239,7 +239,7 @@ class RecommenderModel:
         tfidf = self.index.tfidf
         if self.vectorizer is None or tfidf.shape[0] == 0:
             return SearchResponse(query=query, model_version=self.info.model_version, items=[])
-        sims = (tfidf @ self.vectorizer.transform([query]).T).toarray().ravel()
+        sims = (tfidf @ self.vectorizer.transform([expand_search_query(query)]).T).toarray().ravel()
         matched = np.flatnonzero(sims > 0.0)
         blended = 0.85 * sims[matched] + 0.15 * self.index.prior[matched]
         order = np.argsort(-blended, kind="mergesort")[:k]

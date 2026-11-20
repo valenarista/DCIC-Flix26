@@ -20,7 +20,7 @@ CONTENT_CANDIDATES = 150
 SVD_CANDIDATES = 100
 GENRE_CANDIDATES = 30
 TOP_GENRES = 3
-POPULAR_CANDIDATES = 30
+POPULAR_CANDIDATES = 50
 MMR_POOL = 200
 
 ALPHA_MAX = 0.6
@@ -85,9 +85,10 @@ def preferred_genres(index: HybridIndex, ratings: dict[int, int]) -> list[str]:
             for genre in index.genres[idx]:
                 weight[genre] += rating - 3
     if not weight:
-        for idx in ratings:
-            for genre in index.genres[idx]:
-                weight[genre] += 1.0
+        for idx, rating in ratings.items():
+            if rating > DISLIKED_MAX_RATING:
+                for genre in index.genres[idx]:
+                    weight[genre] += 1.0
     return sorted(weight, key=lambda g: (-weight[g], g))[:TOP_GENRES]
 
 
@@ -180,7 +181,7 @@ def rank_for_user(
         for g in genres
         if g in index.genre_popular
     )
-    pools.append(_first_unseen(index.popular_order, seen, POPULAR_CANDIDATES))
+    pools.append(_first_unseen(index.popular_order, seen, max(POPULAR_CANDIDATES, k)))
     candidates = np.unique(np.concatenate(pools)).astype(np.int32)
     if candidates.size == 0:
         return []
@@ -193,7 +194,8 @@ def rank_for_user(
         else np.zeros(candidates.size, dtype=np.float32)
     )
     raw_affinity = affinity[candidates]
-    content_signal = np.clip(raw_affinity / max(float(raw_affinity.max()), 1e-9), -1.0, 1.0)
+    scale = max(float(np.abs(raw_affinity).max()), 1e-9)
+    content_signal = np.clip(raw_affinity / scale, -1.0, 1.0)
     parts = np.vstack(
         [
             alpha * svd_signal,
@@ -211,7 +213,7 @@ def rank_for_user(
         j = int(pool[position])
         idx = int(candidates[j])
         svd_part, content_part, prior_part = (float(x) for x in parts[:, j])
-        if content_part >= max(svd_part, prior_part) and best_anchor[idx] >= 0:
+        if content_part > 0 and content_part >= max(svd_part, prior_part) and best_anchor[idx] >= 0:
             reason = f"Porque valoraste alto {index.titles[best_anchor[idx]]}"
         elif svd_part > prior_part and svd_part > 0:
             reason = REASON_SVD
@@ -267,7 +269,8 @@ def blend_similar(
                 break
             content = float(pair_content[start + offset])
             weight = COVIS_MAX_WEIGHT * support / (support + COVIS_SUPPORT_HALF)
-            blended = (1.0 - weight) * content + weight * float(covis)
+            # Unión acotada en [0, 1]: el soporte comunitario solo suma sobre el contenido.
+            blended = content + (1.0 - content) * weight * float(covis)
             kind = (
                 SIMILAR_BY_COVIS
                 if weight * covis > (1.0 - weight) * content

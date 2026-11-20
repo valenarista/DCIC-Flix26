@@ -9,6 +9,7 @@ from app.catalog import MovieRecord
 TOP_K_CONTENT = 50
 BLOCK_SIZE = 256
 SPACES_RE = re.compile(r"\s+")
+QUERY_WORD_RE = re.compile(r"[^\s,;:.?!]+")
 
 
 def _token(text: str) -> str:
@@ -21,8 +22,18 @@ def build_soup(movie: MovieRecord) -> str:
     genres = [_token(g) for g in movie.genres if g.strip()]
     directors = [_token(d) for d in movie.directors if d.strip()]
     cast = [_token(c) for c in movie.cast[:5] if c.strip()]
-    body = movie.plot.strip() if movie.plot and movie.plot.strip() else movie.title
+    plot = movie.plot.strip() if movie.plot else ""
+    body = f"{movie.title} {plot}".strip()
     return f"{' '.join(genres * 2 + directors * 2 + cast)} {body}".strip()
+
+
+def expand_search_query(query: str) -> str:
+    """Agrega bi/trigramas con `_` para matchear nombres compuestos indexados en el soup."""
+    words = [w.lower() for w in QUERY_WORD_RE.findall(query)]
+    joined = [
+        "_".join(words[i : i + span]) for span in (2, 3) for i in range(len(words) - span + 1)
+    ]
+    return f"{query} {' '.join(joined)}".strip() if joined else query
 
 
 def fit_tfidf(soups: list[str]) -> tuple[TfidfVectorizer | None, csr_matrix]:
