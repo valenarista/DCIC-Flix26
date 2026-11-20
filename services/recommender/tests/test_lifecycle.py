@@ -621,6 +621,7 @@ def _user_review(user_id: str, movie_id: str, rating: int) -> dict:
     return {
         "_id": "5a9427648b0beebeb6959999",
         "user_id": user_id,
+        "user_name": "Test User",
         "movie_id": movie_id,
         "rating": rating,
         "rating_source": "user",
@@ -675,6 +676,12 @@ async def test_invalid_or_unknown_interactions_are_dropped(tmp_path, patched_mes
         await callback(unknown)
         assert unknown.acked is True
         assert "usr_0100" not in app.state.model.user_top_k
+
+        anon = _interaction_message("usr_0000", HEAT_ID, 5)
+        await callback(anon)
+        assert anon.acked is True
+        assert "usr_0000" not in app.state.model.user_top_k
+        assert coordinator._since_snapshot == 0
 
         invalid = FakeMessage(b'{"type": "interaction.persisted"}')
         await callback(invalid)
@@ -751,3 +758,113 @@ async def test_warm_start_reapplies_user_votes_missing_from_the_artifact(
     finally:
         await coordinator.stop()
         app.state.model = None
+
+
+async def test_catalog_cleaned_during_periodic_retrain_discards_retrain_and_keeps_vote(
+    tmp_path, patched_messaging, monkeypatch
+):
+    broker, _ = patched_messaging
+    coordinator, db = await _warm_start(tmp_path, broker, "cur-v1", retrain_every=1)
+    try:
+        retrain_started = asyncio.Event()
+        release_retrain = asyncio.Event()
+        vote_during_cur2 = _interaction_message("usr_0200", HEAT_ID, 5)
+        original_load = lifecycle.load_clean_catalog
+        calls = 0
+
+        async def staged_load(target_db):
+            nonlocal calls
+            calls += 1
+            snapshot = await original_load(target_db)
+            if calls == 1:
+                retrain_started.set()
+                await release_retrain.wait()
+            elif calls == 2:
+                await broker.queues[RECOMMENDER_INTERACTIONS_QUEUE].callback(vote_during_cur2)
+            return snapshot
+
+        monkeypatch.setattr(lifecycle, "load_clean_catalog", staged_load)
+
+        await broker.queues[RECOMMENDER_INTERACTIONS_QUEUE].callback(
+            _interaction_message("usr_0100", HEAT_ID, 5)
+        )
+        await asyncio.wait_for(retrain_started.wait(), timeout=5.0)
+
+        cur2_msg = FakeMessage(
+            Envelope[CatalogCleaned](
+                message_id=uuid4(),
+                type=CatalogCleaned.TYPE,
+                occurred_at=datetime.now(UTC),
+                producer="curator",
+                correlation_id="req-cur2",
+                payload=CatalogCleaned(
+                    run_id="cur-v2", catalog_version="cur-v2", counts={"movies": 2, "reviews": 1}
+                ),
+            )
+            .model_dump_json()
+            .encode("utf-8")
+        )
+        cur2_task = asyncio.create_task(broker.queues[RECOMMENDER_CATALOG_QUEUE].callback(cur2_msg))
+        for _ in range(100):
+            if coordinator._active_version == "cur-v2":
+                break
+            await asyncio.sleep(0)
+        assert coordinator._active_version == "cur-v2"
+
+        release_retrain.set()
+        await asyncio.wait_for(cur2_task, timeout=30.0)
+
+        assert cur2_msg.acked is True
+        assert vote_during_cur2.acked is True
+        assert app.state.model.info.catalog_version == "cur-v2"
+        assert app.state.model.user_ratings["usr_0200"] == {0: 5}
+        assert db.recorded_states == ["ready", "training", "ready"]
+    finally:
+        await coordinator.stop()
+
+
+async def test_warm_start_triggers_retrain_when_pending_reviews_reach_threshold(
+    tmp_path, patched_messaging
+):
+    broker, _ = patched_messaging
+    coordinator, db = await _warm_start(
+        tmp_path,
+        broker,
+        "cur-warm-retrain",
+        user_reviews=[_user_review("usr_0100", HEAT_ID, 5)],
+        retrain_every=1,
+    )
+    try:
+        first = app.state.model
+        for _ in range(600):
+            if app.state.model is not first:
+                break
+            await asyncio.sleep(0.05)
+
+        assert app.state.model is not first
+        assert db.recorded_states == ["ready", "ready"]
+    finally:
+        await coordinator.stop()
+
+
+async def test_failed_periodic_retrain_preserves_interaction_counter(
+    tmp_path, patched_messaging, monkeypatch
+):
+    broker, _ = patched_messaging
+    coordinator, db = await _warm_start(tmp_path, broker, "cur-fail-retrain", retrain_every=2)
+
+    async def broken_load(_db):
+        raise RuntimeError("mongo blip")
+
+    try:
+        monkeypatch.setattr(lifecycle, "load_clean_catalog", broken_load)
+        coordinator._since_snapshot = 2
+        coordinator._active_version = "cur-fail-retrain"
+
+        with pytest.raises(RuntimeError):
+            await coordinator._train_and_activate("cur-fail-retrain", None, retrain=True)
+
+        assert coordinator._since_snapshot == 2
+        assert db.recorded_states == ["ready"]
+    finally:
+        await coordinator.stop()

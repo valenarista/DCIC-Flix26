@@ -140,6 +140,8 @@ class LifecycleCoordinator:
                 else:
                     await self._sync_user_reviews(model)
                     await self._activate_model(model, correlation_id=None)
+                    if self._since_snapshot >= self._retrain_every:
+                        self._retrain_wakeup.set()
                     logger.info("warm start loaded model %s", model.info.model_version)
                     return
 
@@ -220,9 +222,10 @@ class LifecycleCoordinator:
         async with self._online_lock:
             if self._replay is not None:
                 self._replay.append(interaction)
-            self._since_snapshot += 1
             model: RecommenderModel | None = self._app.state.model
-            if model is not None:
+            if model is None:
+                self._since_snapshot += 1
+            else:
                 applied = await asyncio.to_thread(
                     model.apply_interaction,
                     interaction.user_id,
@@ -230,9 +233,10 @@ class LifecycleCoordinator:
                     interaction.rating,
                 )
                 if applied:
+                    self._since_snapshot += 1
                     logger.info("recommendations refreshed for %s", interaction.user_id)
                 else:
-                    logger.warning("interaction for unknown movie %s", interaction.movie_id)
+                    logger.warning("interaction ignored for movie %s", interaction.movie_id)
         if self._since_snapshot >= self._retrain_every:
             self._retrain_wakeup.set()
 
@@ -273,61 +277,88 @@ class LifecycleCoordinator:
                 )
             task.add_done_callback(_log_background_failure)
 
+    def _is_superseded(self, catalog_version: str, *, retrain: bool) -> bool:
+        if self._active_version != catalog_version:
+            return True
+        return retrain and self._ready_version != catalog_version
+
     async def _train_and_activate(
         self, catalog_version: str, correlation_id: str | None, *, retrain: bool
     ) -> None:
         token = correlation_id_var.set(correlation_id)
+        prev_since_snapshot = 0
+        snapshot_taken = False
         try:
-            # En un reentrenamiento el modelo vigente sigue sirviendo: el estado queda
-            # en ready para que el gateway no vuelva a INDEXING.
-            if not retrain:
-                await update_state(
-                    self._db,
-                    "recommender",
-                    status="training",
-                    catalog_version=catalog_version,
-                )
-            logger.info("training started for catalog %s", catalog_version)
-            async with self._online_lock:
-                self._replay = []
-                self._since_snapshot = 0
-                self._snapshot_at = time.monotonic()
-            catalog = await load_clean_catalog(self._db)
-
-            # Un proceso por entrenamiento y de a uno: un worker ocioso retiene la memoria
-            # pico del entrenamiento (~260 MiB medidos sobre el seed) hasta que muere.
+            # Serializa snapshot, entrenamiento y swap: una sola corrida toca _replay por
+            # vez, y cada subproceso se libera apenas termina (~260 MiB de RSS pico).
             async with self._training_slot:
-                self._executor = ProcessPoolExecutor(
-                    max_workers=1, mp_context=multiprocessing.get_context("spawn")
-                )
                 try:
-                    artifact_path = await asyncio.get_running_loop().run_in_executor(
-                        self._executor,
-                        train_and_save_artifact,
-                        catalog,
-                        catalog_version,
-                        str(self._models_dir),
-                    )
-                finally:
-                    self._executor.shutdown(wait=False)
-                    self._executor = None
+                    if self._is_superseded(catalog_version, retrain=retrain):
+                        logger.info("skipping superseded training for catalog %s", catalog_version)
+                        return
+                    # En un reentrenamiento el modelo vigente sigue sirviendo: el estado queda
+                    # en ready para que el gateway no vuelva a INDEXING.
+                    if not retrain:
+                        await update_state(
+                            self._db,
+                            "recommender",
+                            status="training",
+                            catalog_version=catalog_version,
+                        )
+                    logger.info("training started for catalog %s", catalog_version)
+                    async with self._online_lock:
+                        prev_since_snapshot = self._since_snapshot
+                        self._replay = []
+                        self._since_snapshot = 0
+                        self._snapshot_at = time.monotonic()
+                        snapshot_taken = True
+                    catalog = await load_clean_catalog(self._db)
 
-            model = await asyncio.to_thread(RecommenderModel.load, Path(artifact_path))
-            async with self._lock:
-                if retrain and self._ready_version != catalog_version:
-                    logger.info("discarding retrain of superseded catalog %s", catalog_version)
-                    return
-                await self._activate_model(model, correlation_id=correlation_id)
-            logger.info("training completed: %s", model.info.model_version)
-        except Exception:
-            async with self._online_lock:
-                self._replay = None
-            if self._app.state.model is None and self._active_version == catalog_version:
-                try:
-                    await update_state(self._db, "recommender", status="waiting")
-                except PyMongoError:
-                    logger.warning("failed resetting recommender state to waiting", exc_info=True)
-            raise
+                    self._executor = ProcessPoolExecutor(
+                        max_workers=1, mp_context=multiprocessing.get_context("spawn")
+                    )
+                    try:
+                        artifact_path = await asyncio.get_running_loop().run_in_executor(
+                            self._executor,
+                            train_and_save_artifact,
+                            catalog,
+                            catalog_version,
+                            str(self._models_dir),
+                        )
+                    finally:
+                        self._executor.shutdown(wait=False)
+                        self._executor = None
+
+                    model = await asyncio.to_thread(RecommenderModel.load, Path(artifact_path))
+                    async with self._lock:
+                        if self._is_superseded(catalog_version, retrain=retrain):
+                            logger.info(
+                                "discarding training of superseded catalog %s", catalog_version
+                            )
+                            async with self._online_lock:
+                                self._replay = None
+                            return
+                        await self._activate_model(model, correlation_id=correlation_id)
+                    logger.info("training completed: %s", model.info.model_version)
+                except Exception:
+                    if snapshot_taken:
+                        async with self._online_lock:
+                            if retrain:
+                                self._since_snapshot += prev_since_snapshot
+                            if self._app.state.model is not None:
+                                self._replay = None
+                    if (
+                        not retrain
+                        and self._app.state.model is None
+                        and self._active_version == catalog_version
+                    ):
+                        try:
+                            await update_state(self._db, "recommender", status="waiting")
+                        except PyMongoError:
+                            logger.warning(
+                                "failed resetting recommender state to waiting", exc_info=True
+                            )
+                    raise
         finally:
             async with self._lock:
                 if self._active_version == catalog_version:
