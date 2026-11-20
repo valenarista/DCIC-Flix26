@@ -126,5 +126,6 @@ def test_empty_catalog_and_invalid_version_guards(tmp_path):
     loaded = RecommenderModel.load(saved)
     assert loaded.search("anything", k=5).items == []
     assert loaded.recommend_for_user("usr_1", k=5).items == []
-    with pytest.raises(ValueError):
-        RecommenderModel.artifact_dir(tmp_path, "..")
+    for bad_version in ("", ".", "..", "../escape", "a/b", "a\\b"):
+        with pytest.raises(ValueError):
+            RecommenderModel.artifact_dir(tmp_path, bad_version)

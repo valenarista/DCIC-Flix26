@@ -382,7 +382,13 @@ class RecommenderModel:
     @staticmethod
     def artifact_dir(models_dir: Path, catalog_version: str) -> Path:
         safe_version = Path(catalog_version).name
-        if not safe_version or safe_version in {".", ".."}:
+        if (
+            not catalog_version
+            or safe_version != catalog_version
+            or safe_version in {".", ".."}
+            or "/" in catalog_version
+            or "\\" in catalog_version
+        ):
             raise ValueError(f"Invalid catalog_version: {catalog_version!r}")
         return models_dir / safe_version
 

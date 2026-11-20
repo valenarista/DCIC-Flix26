@@ -11,8 +11,12 @@ from app.model import RecommenderModel
 @pytest.fixture
 def client():
     app.state.model = None
+    app.state.db = None
+    app.state.broker = None
     yield TestClient(app)
     app.state.model = None
+    app.state.db = None
+    app.state.broker = None
 
 
 def _loaded_model() -> RecommenderModel:

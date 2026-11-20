@@ -22,7 +22,11 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     mongo = await connect_mongo(settings.mongo_uri)
-    broker = await connect_broker(settings.rabbitmq_url)
+    try:
+        broker = await connect_broker(settings.rabbitmq_url)
+    except Exception:
+        await mongo.close()
+        raise
     db = mongo[settings.mongo_db]
     app.state.db = db
     app.state.broker = broker
@@ -35,9 +39,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         models_dir=Path(settings.models_dir),
         service_name=settings.service_name,
     )
-    await coordinator.start()
-    logger.info("recommender started")
     try:
+        await coordinator.start()
+        logger.info("recommender started")
         yield
     finally:
         await coordinator.stop()

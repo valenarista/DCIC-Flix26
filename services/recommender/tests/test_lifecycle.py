@@ -22,6 +22,17 @@ def anyio_backend():
     return "asyncio"
 
 
+@pytest.fixture(autouse=True)
+def _reset_app_state():
+    app.state.model = None
+    app.state.db = None
+    app.state.broker = None
+    yield
+    app.state.model = None
+    app.state.db = None
+    app.state.broker = None
+
+
 CLEAN_MOVIES = [
     {
         "_id": "573a1390f29313caabcd0001",
@@ -55,6 +66,7 @@ CLEAN_REVIEWS = [
     {
         "_id": "5a9427648b0beebeb6950001",
         "user_id": "usr_0042",
+        "user_name": "Leo Roberts",
         "movie_id": "573a1390f29313caabcd0001",
         "rating": 5,
         "rating_source": "original",
@@ -431,3 +443,134 @@ async def test_unroutable_recommender_ready_does_not_fail_activation(
     finally:
         await coordinator.stop()
         app.state.model = None
+
+
+async def test_warm_start_with_corrupt_artifact_falls_back_to_training(tmp_path, patched_messaging):
+    broker, _ = patched_messaging
+    db_seed = FakeDatabase({"_id": "pipeline"})
+    snap = await load_clean_catalog(db_seed)
+    saved = RecommenderModel.train(snap, "cur-corrupt").save(tmp_path)
+    for state_file in saved.glob("state*.pkl"):
+        state_file.write_bytes(b"corrupted-pickle-bytes")
+
+    db = FakeDatabase(
+        {
+            "_id": "pipeline",
+            "curation": {"status": "done"},
+            "catalog": {"active": "clean", "version": "cur-corrupt"},
+        }
+    )
+    app.state.db = db
+    app.state.broker = broker
+
+    coordinator = LifecycleCoordinator(app=app, db=db, broker=broker, models_dir=tmp_path)
+    await coordinator.start()
+    try:
+        assert coordinator._training_task is not None
+        await coordinator._training_task
+        assert db.recorded_states == ["training", "ready"]
+        assert app.state.model is not None
+        assert app.state.model.info.catalog_version == "cur-corrupt"
+    finally:
+        await coordinator.stop()
+
+
+async def test_catalog_cleaned_deterministic_error_rejects_without_requeue_and_resets_state(
+    tmp_path, patched_messaging, monkeypatch
+):
+    broker, _ = patched_messaging
+    db = FakeDatabase(
+        {
+            "_id": "pipeline",
+            "curation": {"status": "running"},
+            "catalog": {"active": "raw", "version": None},
+        }
+    )
+    app.state.db = db
+    app.state.broker = broker
+
+    async def broken_catalog(_db):
+        raise ValueError("invalid document")
+
+    monkeypatch.setattr(lifecycle, "load_clean_catalog", broken_catalog)
+
+    coordinator = LifecycleCoordinator(
+        app=app, db=db, broker=broker, models_dir=tmp_path, retry_delay_s=0.0
+    )
+    await coordinator.start()
+    try:
+        envelope = Envelope[CatalogCleaned](
+            message_id=uuid4(),
+            type=CatalogCleaned.TYPE,
+            occurred_at=datetime.now(UTC),
+            producer="curator",
+            correlation_id="req-bad-data",
+            payload=CatalogCleaned(
+                run_id="cur-bad",
+                catalog_version="cur-bad",
+                counts={"movies": 1, "reviews": 0},
+            ),
+        )
+        msg = FakeMessage(envelope.model_dump_json().encode("utf-8"))
+        await broker.queues[RECOMMENDER_CATALOG_QUEUE].callback(msg)
+
+        assert msg.rejected is True
+        assert msg.nacked is False
+        assert db.recorded_states == ["waiting", "training", "waiting"]
+    finally:
+        await coordinator.stop()
+
+
+async def test_catalog_cleaned_transient_error_nacks_with_backoff(
+    tmp_path, patched_messaging, monkeypatch
+):
+    broker, _ = patched_messaging
+    db = FakeDatabase(
+        {
+            "_id": "pipeline",
+            "curation": {"status": "running"},
+            "catalog": {"active": "raw", "version": None},
+        }
+    )
+    app.state.db = db
+    app.state.broker = broker
+
+    async def transient_failure(_db):
+        raise RuntimeError("temporary mongo blip")
+
+    sleeps: list[float] = []
+    orig_sleep = asyncio.sleep
+
+    async def fake_sleep(delay: float) -> None:
+        sleeps.append(delay)
+        await orig_sleep(0)
+
+    monkeypatch.setattr(lifecycle, "load_clean_catalog", transient_failure)
+    monkeypatch.setattr(lifecycle.asyncio, "sleep", fake_sleep)
+
+    coordinator = LifecycleCoordinator(
+        app=app, db=db, broker=broker, models_dir=tmp_path, retry_delay_s=1.5
+    )
+    await coordinator.start()
+    try:
+        envelope = Envelope[CatalogCleaned](
+            message_id=uuid4(),
+            type=CatalogCleaned.TYPE,
+            occurred_at=datetime.now(UTC),
+            producer="curator",
+            correlation_id="req-transient",
+            payload=CatalogCleaned(
+                run_id="cur-retry",
+                catalog_version="cur-retry",
+                counts={"movies": 1, "reviews": 0},
+            ),
+        )
+        msg = FakeMessage(envelope.model_dump_json().encode("utf-8"))
+        await broker.queues[RECOMMENDER_CATALOG_QUEUE].callback(msg)
+
+        assert msg.nacked is True
+        assert msg.rejected is False
+        assert sleeps == [1.5]
+        assert db.recorded_states == ["waiting", "training", "waiting"]
+    finally:
+        await coordinator.stop()
