@@ -203,6 +203,20 @@ class RecommenderModel:
             items=items,
         )
 
+    def apply_interaction(self, user_id: str, movie_id: str, rating: int) -> bool:
+        """Fold-in (PLAN.md §7.5): rehace el perfil SVD y el top-50 de un solo usuario
+        sin tocar los factores de las películas. Bloquea unos milisegundos: se llama
+        desde un hilo, nunca dentro de un request."""
+        idx = self.id_to_idx.get(movie_id)
+        if idx is None:
+            return False
+        ratings = {**self.user_ratings.get(user_id, {}), idx: rating}
+        svd = self.index.svd
+        params = svd.fold_in(ratings) if svd is not None else None
+        self.user_top_k[user_id] = rank_for_user(self.index, ratings, params)
+        self.user_ratings[user_id] = ratings
+        return True
+
     def _similar_reason(self, source: int, target: int, kind: int) -> str:
         if kind == SIMILAR_BY_COVIS:
             return REASON_COVIS

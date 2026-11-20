@@ -38,6 +38,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         broker=broker,
         models_dir=Path(settings.models_dir),
         service_name=settings.service_name,
+        retrain_every=settings.retrain_every_interactions,
+        retrain_interval_s=settings.retrain_interval_s,
     )
     try:
         await coordinator.start()

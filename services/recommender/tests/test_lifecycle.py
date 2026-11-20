@@ -11,8 +11,17 @@ from app.catalog import load_clean_catalog
 from app.lifecycle import LifecycleCoordinator
 from app.main import app
 from app.model import RecommenderModel
-from dcicflix_shared.contracts.messages import CatalogCleaned, Envelope, RecommenderReady
-from dcicflix_shared.messaging import EVENTS_EXCHANGE, RECOMMENDER_CATALOG_QUEUE
+from dcicflix_shared.contracts.messages import (
+    CatalogCleaned,
+    Envelope,
+    InteractionPersisted,
+    RecommenderReady,
+)
+from dcicflix_shared.messaging import (
+    EVENTS_EXCHANGE,
+    RECOMMENDER_CATALOG_QUEUE,
+    RECOMMENDER_INTERACTIONS_QUEUE,
+)
 
 pytestmark = pytest.mark.anyio
 
@@ -109,10 +118,11 @@ class FakeCollection:
                 cursor = cursor.setdefault(part, {})
             cursor[parts[-1]] = value
 
-    def find(self, _query: dict):
+    def find(self, query: dict):
         async def _iter():
             for doc in self._docs:
-                yield dict(doc)
+                if all(doc.get(key) == value for key, value in query.items()):
+                    yield dict(doc)
 
         return _iter()
 
@@ -173,7 +183,10 @@ class FakeChannel:
 class FakeBroker:
     def __init__(self, events: list[str]) -> None:
         self.events = events
-        self.queues = {RECOMMENDER_CATALOG_QUEUE: FakeQueue(RECOMMENDER_CATALOG_QUEUE, events)}
+        self.queues = {
+            name: FakeQueue(name, events)
+            for name in (RECOMMENDER_CATALOG_QUEUE, RECOMMENDER_INTERACTIONS_QUEUE)
+        }
         self.published: list[tuple[str, str, bytes, str | None]] = []
         self.connected = asyncio.Event()
         self.connected.set()
@@ -233,9 +246,10 @@ async def test_cold_start_waiting_then_catalog_cleaned_to_ready(tmp_path, patche
     await coordinator.start()
     try:
         # §4.1: declarar topología y suscribirse ANTES de leer system_state
-        assert events[:3] == [
+        assert events[:4] == [
             "declare_topology",
             f"consume:{RECOMMENDER_CATALOG_QUEUE}",
+            f"consume:{RECOMMENDER_INTERACTIONS_QUEUE}",
             "read_state",
         ]
         assert db.recorded_states == ["waiting"]
@@ -574,3 +588,166 @@ async def test_catalog_cleaned_transient_error_nacks_with_backoff(
         assert db.recorded_states == ["waiting", "training", "waiting"]
     finally:
         await coordinator.stop()
+
+
+HEAT_ID = "573a1390f29313caabcd0001"
+COLLATERAL_ID = "573a1390f29313caabcd0002"
+
+
+def _ready_state(version: str) -> dict:
+    return {
+        "_id": "pipeline",
+        "curation": {"status": "done"},
+        "catalog": {"active": "clean", "version": version},
+    }
+
+
+def _interaction_message(user_id: str, movie_id: str, rating: int) -> FakeMessage:
+    envelope = Envelope[InteractionPersisted](
+        message_id=uuid4(),
+        type=InteractionPersisted.TYPE,
+        occurred_at=datetime.now(UTC),
+        producer="ingest-worker",
+        correlation_id="req-vote-1",
+        payload=InteractionPersisted(
+            interaction_id=uuid4(), user_id=user_id, movie_id=movie_id, rating=rating, op="created"
+        ),
+    )
+    return FakeMessage(envelope.model_dump_json().encode("utf-8"))
+
+
+def _user_review(user_id: str, movie_id: str, rating: int) -> dict:
+    """Lo que escribe el ingest-worker antes de publicar interaction.persisted."""
+    return {
+        "_id": "5a9427648b0beebeb6959999",
+        "user_id": user_id,
+        "movie_id": movie_id,
+        "rating": rating,
+        "rating_source": "user",
+        "text": "Me encantó, muy recomendable.",
+        "date": datetime(2026, 11, 20, tzinfo=UTC),
+        "source": "user",
+        "interaction_id": None,
+    }
+
+
+async def _warm_start(tmp_path, broker, version, *, user_reviews=(), **kwargs):
+    seed = await load_clean_catalog(FakeDatabase({"_id": "pipeline"}))
+    RecommenderModel.train(seed, version).save(tmp_path)
+    db = FakeDatabase(_ready_state(version))
+    db.reviews._docs.extend(user_reviews)
+    app.state.model = None
+    app.state.db = db
+    app.state.broker = broker
+    coordinator = LifecycleCoordinator(app=app, db=db, broker=broker, models_dir=tmp_path, **kwargs)
+    await coordinator.start()
+    return coordinator, db
+
+
+async def test_interaction_persisted_refreshes_only_that_user(tmp_path, patched_messaging):
+    broker, _ = patched_messaging
+    coordinator, _ = await _warm_start(tmp_path, broker, "cur-online")
+    try:
+        client = TestClient(app)
+        assert client.get("/recommendations/users/usr_0100").json()["fallback"] is True
+        untouched = app.state.model.user_top_k["usr_0042"]
+
+        vote = _interaction_message("usr_0100", HEAT_ID, 5)
+        await broker.queues[RECOMMENDER_INTERACTIONS_QUEUE].callback(vote)
+
+        assert vote.acked is True
+        recs = client.get("/recommendations/users/usr_0100").json()
+        assert recs["fallback"] is False
+        assert recs["items"][0]["movie_id"] == COLLATERAL_ID
+        assert recs["items"][0]["reason"] == "Porque valoraste alto Heat"
+        assert app.state.model.user_top_k["usr_0042"] is untouched
+    finally:
+        await coordinator.stop()
+        app.state.model = None
+
+
+async def test_invalid_or_unknown_interactions_are_dropped(tmp_path, patched_messaging):
+    broker, _ = patched_messaging
+    coordinator, _ = await _warm_start(tmp_path, broker, "cur-drop")
+    try:
+        callback = broker.queues[RECOMMENDER_INTERACTIONS_QUEUE].callback
+        unknown = _interaction_message("usr_0100", "573a1390f29313caabcd9999", 4)
+        await callback(unknown)
+        assert unknown.acked is True
+        assert "usr_0100" not in app.state.model.user_top_k
+
+        invalid = FakeMessage(b'{"type": "interaction.persisted"}')
+        await callback(invalid)
+        assert invalid.rejected is True
+    finally:
+        await coordinator.stop()
+        app.state.model = None
+
+
+async def test_interaction_during_training_reaches_the_new_model(
+    tmp_path, patched_messaging, monkeypatch
+):
+    broker, _ = patched_messaging
+    app.state.model = None
+    db = FakeDatabase(_ready_state("cur-replay"))
+    app.state.db = db
+    app.state.broker = broker
+
+    vote = _interaction_message("usr_0100", HEAT_ID, 5)
+    original_load = lifecycle.load_clean_catalog
+
+    async def load_then_vote(target_db):
+        snapshot = await original_load(target_db)
+        await broker.queues[RECOMMENDER_INTERACTIONS_QUEUE].callback(vote)
+        return snapshot
+
+    monkeypatch.setattr(lifecycle, "load_clean_catalog", load_then_vote)
+    coordinator = LifecycleCoordinator(app=app, db=db, broker=broker, models_dir=tmp_path)
+    await coordinator.start()
+    try:
+        await coordinator._training_task
+        assert vote.acked is True
+        assert app.state.model.user_ratings["usr_0100"] == {0: 5}
+        assert "usr_0100" in app.state.model.user_top_k
+    finally:
+        await coordinator.stop()
+        app.state.model = None
+
+
+async def test_periodic_retrain_swaps_the_model_without_leaving_ready(tmp_path, patched_messaging):
+    broker, _ = patched_messaging
+    coordinator, db = await _warm_start(tmp_path, broker, "cur-retrain", retrain_every=1)
+    try:
+        first = app.state.model
+        db.reviews._docs.append(_user_review("usr_0100", HEAT_ID, 5))
+        await broker.queues[RECOMMENDER_INTERACTIONS_QUEUE].callback(
+            _interaction_message("usr_0100", HEAT_ID, 5)
+        )
+        for _ in range(600):
+            if app.state.model is not first:
+                break
+            await asyncio.sleep(0.05)
+
+        assert app.state.model is not first
+        assert app.state.model.user_ratings["usr_0100"] == {0: 5}
+        assert db.recorded_states == ["ready", "ready"]
+        assert len(broker.published) == 2
+    finally:
+        await coordinator.stop()
+        app.state.model = None
+
+
+async def test_warm_start_reapplies_user_votes_missing_from_the_artifact(
+    tmp_path, patched_messaging
+):
+    broker, _ = patched_messaging
+    coordinator, _ = await _warm_start(
+        tmp_path, broker, "cur-sync", user_reviews=[_user_review("usr_0100", HEAT_ID, 5)]
+    )
+    try:
+        assert app.state.model.user_ratings["usr_0100"] == {0: 5}
+        assert app.state.model.recommend_for_user("usr_0100", 1).fallback is False
+        assert coordinator._since_snapshot == 1
+    finally:
+        await coordinator.stop()
+        app.state.model = None
