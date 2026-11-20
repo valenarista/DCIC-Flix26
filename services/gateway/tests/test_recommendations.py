@@ -1,3 +1,5 @@
+import asyncio
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -102,9 +104,22 @@ class FakeCollection:
 
 
 class FakeDatabase:
-    def __init__(self, state: dict, *, state_broken: bool = False) -> None:
+    def __init__(
+        self, state: dict, *, state_broken: bool = False, catalog: list[dict] | None = None
+    ) -> None:
         self.system_state = FakeCollection([state], broken=state_broken)
-        self.movies = FakeCollection(CATALOG)
+        self.movies = FakeCollection(CATALOG if catalog is None else catalog)
+
+
+@pytest.fixture(autouse=True)
+def _cleanup_app_state():
+    yield
+    client = getattr(app.state, "recommender_client", None)
+    if client is not None:
+        asyncio.run(client.aclose())
+    app.state.db = None
+    app.state.recommender_client = None
+    app.state.recommender_down_until = 0.0
 
 
 @pytest.fixture
@@ -112,8 +127,10 @@ def calls():
     return []
 
 
-def _client(state: dict, handler, *, state_broken: bool = False) -> TestClient:
-    app.state.db = FakeDatabase(state, state_broken=state_broken)
+def _client(
+    state: dict, handler, *, state_broken: bool = False, catalog: list[dict] | None = None
+) -> TestClient:
+    app.state.db = FakeDatabase(state, state_broken=state_broken, catalog=catalog)
     app.state.recommender_client = httpx.AsyncClient(
         base_url="http://recommender:8000", transport=httpx.MockTransport(handler)
     )
@@ -244,3 +261,43 @@ def test_after_a_failure_the_recommender_is_skipped_for_a_while(calls):
     app.state.recommender_down_until = 0.0
     client.get("/api/recommendations/users/usr_0042")
     assert len(calls) == 2
+
+
+def test_recommender_down_falls_back_to_general_popular_when_movie_has_no_genres():
+    no_genres_id = "573a1390f29313caabcd0005"
+    catalog = [
+        *CATALOG,
+        {
+            "_id": no_genres_id,
+            "title": "Untitled",
+            "year": 2020,
+            "genres": [],
+            "imdb": {"rating": 7.0, "votes": 100},
+        },
+    ]
+    client = _client(READY, _recommender_down, catalog=catalog)
+    body = client.get(f"/api/recommendations/movies/{no_genres_id}/similar?k=2").json()
+
+    assert body["fallback"] is True
+    assert [item["movie"]["title"] for item in body["items"]] == ["Heat", "Superbad"]
+    assert body["items"][0]["explanation"] == "Popular en el catálogo"
+
+
+def test_recommender_down_falls_back_to_general_popular_when_genre_has_no_matches():
+    rare_id = "573a1390f29313caabcd0006"
+    catalog = [
+        *CATALOG,
+        {
+            "_id": rare_id,
+            "title": "Rare Noir",
+            "year": 1945,
+            "genres": ["Film-Noir"],
+            "imdb": {"rating": 8.0, "votes": 50},
+        },
+    ]
+    client = _client(READY, _recommender_down, catalog=catalog)
+    body = client.get(f"/api/recommendations/movies/{rare_id}/similar?k=2").json()
+
+    assert body["fallback"] is True
+    assert [item["movie"]["title"] for item in body["items"]] == ["Heat", "Superbad"]
+    assert body["items"][0]["explanation"] == "Popular en el catálogo"

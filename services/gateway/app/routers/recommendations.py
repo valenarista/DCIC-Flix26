@@ -35,6 +35,7 @@ RECOMMENDER_TIMEOUT = httpx.Timeout(1.0, connect=0.5)
 CIRCUIT_OPEN_SECONDS = 5.0
 RETRY_AFTER_SECONDS = "10"
 FALLBACK_MIN_VOTES = 1000
+FALLBACK_PROJECTION = {"title": 1, "year": 1, "genres": 1, "poster": 1, "imdb": 1}
 FALLBACK_REASON = "Popular en el catálogo"
 FALLBACK_SIMILAR_REASON = "Popular en sus géneros"
 
@@ -125,21 +126,30 @@ async def _ask_recommender[T: BaseModel](
 async def _popular_from_catalog(
     db: AsyncDatabase, k: int, *, similar_to: str | None = None
 ) -> RecommendationList:
-    query: dict = {"imdb.votes": {"$gte": FALLBACK_MIN_VOTES}}
+    base_query: dict = {"imdb.votes": {"$gte": FALLBACK_MIN_VOTES}}
+    docs: list[dict] = []
     reason = FALLBACK_REASON
     try:
         if similar_to is not None:
             movie = await db.movies.find_one({"_id": similar_to}, {"genres": 1})
             if movie is None:
                 raise ApiError(404, "MOVIE_NOT_FOUND", "Película no encontrada en el catálogo")
-            query |= {"_id": {"$ne": similar_to}, "genres": {"$in": movie.get("genres", [])}}
-            reason = FALLBACK_SIMILAR_REASON
-        cursor = (
-            db.movies.find(query, {"title": 1, "year": 1, "genres": 1, "poster": 1, "imdb": 1})
-            .sort("imdb.rating", -1)
-            .limit(k)
-        )
-        docs = await cursor.to_list(length=k)
+            base_query["_id"] = {"$ne": similar_to}
+            genres = movie.get("genres") or []
+            if genres:
+                cursor = (
+                    db.movies.find({**base_query, "genres": {"$in": genres}}, FALLBACK_PROJECTION)
+                    .sort("imdb.rating", -1)
+                    .limit(k)
+                )
+                docs = await cursor.to_list(length=k)
+                if docs:
+                    reason = FALLBACK_SIMILAR_REASON
+        if not docs:
+            cursor = (
+                db.movies.find(base_query, FALLBACK_PROJECTION).sort("imdb.rating", -1).limit(k)
+            )
+            docs = await cursor.to_list(length=k)
     except PyMongoError as exc:
         raise ApiError(
             503, "RECOMMENDER_UNAVAILABLE", "No hay recomendaciones disponibles por ahora"

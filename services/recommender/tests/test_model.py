@@ -171,7 +171,7 @@ def test_artifact_save_load_round_trip(tmp_path):
 def test_artifact_from_previous_format_is_not_loaded(tmp_path):
     saved = RecommenderModel.train(_sample_catalog(), "cur-old").save(tmp_path)
     for path in saved.glob("state-*.pkl"):
-        path.rename(saved / "state.pkl")
+        path.rename(saved / "state-v2.pkl")
     assert not RecommenderModel.has_artifact(tmp_path, "cur-old")
 
 

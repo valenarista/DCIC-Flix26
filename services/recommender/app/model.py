@@ -28,7 +28,7 @@ from dcicflix_shared.contracts.recommender import (
 
 # El nombre del archivo versiona el formato: un artefacto de una versión anterior del
 # código no se encuentra y se reentrena, en lugar de fallar al deserializarlo.
-STATE_FILE = "state-v2.pkl"
+STATE_FILE = "state-v3.pkl"
 TFIDF_FILE = "tfidf.npz"
 META_FILE = "meta.json"
 CARD_CAST = 5
