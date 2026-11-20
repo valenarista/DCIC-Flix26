@@ -1,9 +1,11 @@
 from datetime import UTC, datetime, timedelta
 
 import numpy as np
+import pytest
 
 from app.catalog import CatalogSnapshot, MovieRecord, ReviewRecord
-from app.eval import STRATEGIES, evaluate, format_markdown, temporal_split
+from app.eval import STRATEGIES, evaluate, format_markdown, svd_strategy, temporal_split
+from app.model import RecommenderModel
 
 TINY_GRID = {"n_factors": [2], "reg_all": [0.1], "lr_all": [0.01], "n_epochs": [5]}
 GENRES = ["Drama", "Comedy", "Horror"]
@@ -71,3 +73,29 @@ def test_evaluate_reports_every_strategy_and_rating_errors():
     table = format_markdown(report)
     assert "| híbrido |" in table
     assert "Precision@5" in table
+
+
+def test_svd_strategy_never_recommends_seen_items():
+    catalog = _catalog(n_movies=6, n_users=6, per_user=4)
+    model = RecommenderModel.train(catalog, "eval-seen", svd_grid=TINY_GRID)
+    seen = np.zeros(len(model.cards), dtype=bool)
+    seen[list(model.user_ratings["usr_0000"])] = True
+
+    ranked = svd_strategy(model, "usr_0000", seen, k=10)
+    assert len(ranked) == 2
+    assert all(not seen[idx] for idx in ranked)
+
+
+def test_evaluate_without_relevant_items_returns_zeros_and_validates_k():
+    catalog = _catalog(n_movies=10, n_users=4, per_user=4)
+    low = CatalogSnapshot(
+        movies=catalog.movies,
+        reviews=[ReviewRecord(r.user_id, r.movie_id, 2, r.date) for r in catalog.reviews],
+    )
+    report = evaluate(low, k=5, svd_grid=TINY_GRID)
+    assert report["evaluated_users"] == 0
+    for metrics in report["ranking"].values():
+        assert all(value == 0.0 for value in metrics.values())
+
+    with pytest.raises(ValueError):
+        evaluate(low, k=0, svd_grid=TINY_GRID)

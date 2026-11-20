@@ -18,7 +18,7 @@ import numpy as np
 
 from app.catalog import CatalogSnapshot, ReviewRecord, load_clean_catalog
 from app.config import Settings
-from app.hybrid import content_affinity, rank_for_user
+from app.hybrid import TOP_K_USER, content_affinity, rank_for_user
 from app.model import RecommenderModel
 from dcicflix_shared.logging import setup_logging
 from dcicflix_shared.mongo import connect_mongo
@@ -42,7 +42,7 @@ def temporal_split(
     train: list[ReviewRecord] = []
     test: dict[str, list[ReviewRecord]] = {}
     for user_id, reviews in by_user.items():
-        reviews.sort(key=lambda r: r.date)
+        reviews.sort(key=lambda r: (r.date, r.movie_id))
         n_test = max(1, round(len(reviews) * test_fraction)) if len(reviews) > 1 else 0
         cut = len(reviews) - n_test
         train.extend(reviews[:cut])
@@ -78,7 +78,7 @@ def svd_strategy(model: RecommenderModel, user_id: str, seen: np.ndarray, k: int
     if params is None:
         return popularity_strategy(model, user_id, seen, k)
     predictions = np.where(seen, -np.inf, svd.predict_all(*params))
-    return [int(i) for i in np.argsort(-predictions, kind="mergesort")[:k]]
+    return [int(i) for i in np.argsort(-predictions, kind="mergesort")[:k] if not seen[i]]
 
 
 def hybrid_without_mmr_strategy(
@@ -91,7 +91,12 @@ def hybrid_without_mmr_strategy(
 
 
 def hybrid_strategy(model: RecommenderModel, user_id: str, _: np.ndarray, k: int) -> list[int]:
-    return [idx for idx, _, _ in model.user_top_k.get(user_id, [])[:k]]
+    if k <= TOP_K_USER:
+        return [idx for idx, _, _ in model.user_top_k.get(user_id, [])[:k]]
+    svd = model.index.svd
+    ratings = model.user_ratings.get(user_id, {})
+    params = svd.user_params(user_id) if svd else None
+    return [idx for idx, _, _ in rank_for_user(model.index, ratings, params, k)]
 
 
 STRATEGIES: dict[str, Strategy] = {
@@ -153,12 +158,18 @@ def _rating_metrics(model: RecommenderModel, test: dict[str, list[ReviewRecord]]
     }
 
 
+def _mean(values: list[float]) -> float:
+    return float(np.mean(values)) if values else 0.0
+
+
 def evaluate(
     catalog: CatalogSnapshot,
     k: int = K,
     *,
     svd_grid: dict[str, list[float]] | None = None,
 ) -> dict:
+    if k <= 0:
+        raise ValueError("k must be positive")
     train, test = temporal_split(catalog)
     logger.info("temporal split: %d train reviews, %d test users", len(train.reviews), len(test))
     model = RecommenderModel.train(train, "offline-eval", svd_grid=svd_grid)
@@ -189,11 +200,11 @@ def evaluate(
             diversity.append(_intra_list_diversity(model, ranked[:k]))
             recommended.update(ranked[:k])
         ranking[name] = {
-            f"precision@{k}": float(np.mean(precision)),
-            f"recall@{k}": float(np.mean(recall)),
-            f"ndcg@{k}": float(np.mean(ndcg)),
+            f"precision@{k}": _mean(precision),
+            f"recall@{k}": _mean(recall),
+            f"ndcg@{k}": _mean(ndcg),
             "coverage": len(recommended) / n_items if n_items else 0.0,
-            "diversity": float(np.mean(diversity)),
+            "diversity": _mean(diversity),
         }
         logger.info("evaluated strategy %s", name)
 
@@ -248,6 +259,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluación offline del recomendador")
     parser.add_argument("--k", type=int, default=K)
     args = parser.parse_args()
+    if args.k <= 0:
+        parser.error("--k debe ser mayor a 0")
 
     settings = Settings()
     setup_logging(f"{settings.service_name}-eval", settings.log_level)
