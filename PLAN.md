@@ -639,7 +639,11 @@ Lee de `<raw>`, escribe en colecciones `*_staging` y al final las renombra a `mo
 6. **Comentarios basura** (R04): se clasifican primero para que la resolución de duplicados pueda preferir el voto con texto válido.
 7. **Votos duplicados** (R05). *Después* del remapeo: dos votos del mismo usuario a dos copias de la misma película recién chocan ahí.
 8. **Imputación con LLM** (L01). Al final, solo sobre reseñas sobrevivientes, para no gastar inferencia en lo que se iba a borrar.
-9. **Validación final.** Esquemas Pydantic sobre cada documento, integridad referencial (0 huérfanas), unicidad `(user_id, movie_id)`, tipos y rangos → `audit_runs.postconditions` (el “después”).
+9. **Validación final.** Esquemas Pydantic sobre cada documento, integridad referencial (0 huérfanas), unicidad `(user_id, movie_id)`, tipos y rangos → `audit_runs.postconditions` (el “después”). Además se vuelven a correr los detectores del diagnóstico sobre las colecciones `*_staging`, antes de convertir los documentos a la forma final. Cada regla tiene un solo detector, junto a su tratamiento, y lo usan el diagnóstico y esta validación, así que “detectadas” y “saneadas” en `/audit` siempre se pueden comparar. Dos condiciones:
+   - Los detectores **se suman** a las validaciones de arriba, no las reemplazan: un detector con un error dejaría pasar la anomalía en el “antes” y en el “después”. Pydantic, la integridad referencial y la unicidad son las comprobaciones independientes, y lo que fallen sin un detector que lo explique va a `UNCLASSIFIED`.
+   - Las reglas que solo marcan sin corregir (R07, R01 ambiguas, L01 sin resolver, M02 sin año recuperable) no dan 0 en el “después”: `/audit` las muestra como **marcadas**, separadas de las corregidas y con el motivo.
+
+   Un test recorre el dataset entero por el pipeline y exige 0 en cada detector, salvo las marcadas.
 10. **Publicación.** Índices, rename de staging, `catalog.active=clean`, `curation.status=done`, evento `catalog.cleaned`.
 11. **Calibración del LLM** (después de la señal, para no demorar el desbloqueo; ver §6.3).
 
@@ -658,7 +662,7 @@ Cada regla tiene un ID estable que se usa en el código, en `audit_events` y en 
 | M07 | película | Duplicados (copias de más) | 701 | Mismo grupo si coincide `imdb.id` **o** título normalizado + año + directores: ninguna clave alcanza sola (hay copias con año `null` y copias con otro `imdb.id`). Canónica: la más completa, en empate el ObjectId menor; merge de campos faltantes; `merged_from` | — |
 | M08 | película | `imdb.votes` como string | 424 | Quitar separadores de miles; `""` → `null` | `"2,819"` → `2819` |
 | M09 | película | `rated` con mayúsculas inconsistentes | 3 | Pasar a mayúsculas | `"Not Rated"` → `"NOT RATED"` |
-| R01 | reseña | Fecha que no es `Date` | 910 | ISO, `dd/mm/aaaa` (formato dominante: 105 casos solo encajan como día/mes y ninguno como mes/día; 74 ambiguos, marcados `ambiguous`) y epoch en milisegundos. `yesterday` (197): el timestamp del `_id` de la reseña (cuándo la cátedra generó el documento, 2026-11-10) menos un día. `circa 2023` (184): ver D6 | `"06/04/2024"`, `1707057516000` |
+| R01 | reseña | Fecha que no es `Date` | 910 | ISO, `dd/mm/aaaa` (formato dominante: 105 casos solo encajan como día/mes y ninguno como mes/día; 74 ambiguos, marcados `ambiguous`) y epoch en milisegundos. `yesterday` (197): el timestamp del `_id` de la reseña (cuándo la cátedra generó el documento, 2026-11-10) menos un día. `circa 2023` (184): ver D12 | `"06/04/2024"`, `1707057516000` |
 | R02 | reseña | `movie_id` con tipo inconsistente o apuntando a un duplicado | 2.330 | Normalizar a ObjectId y remapear al id canónico. En el crudo todos son ObjectId: los 2.330 apuntan a copias | — |
 | R03 | reseña | Huérfana | 350 | Eliminar | — |
 | R04 | reseña | Comentario basura | 1.310 | Lista (`"..."`, `"none"`, `"no comment"`, `"asdf"`, `"n/a"`, `"test"`, …) + heurísticas (sin caracteres alfanuméricos, un solo carácter repetido). `"ok"`, `"good"` y `"nice"` no entran: son opiniones (L02). Con rating válido: se conserva el voto sin texto. Sin rating: se elimina (D4) | `"..."`, `"   "` |
@@ -1034,10 +1038,10 @@ Cada una tiene una propuesta por defecto: si nadie objeta antes de M0, queda ado
 | D3 | Modelo LLM | **Decidida:** `llama3.2:3b` ([ADR 0001](docs/adr/0001-modelo-llm.md)) | A |
 | D4 | Comentario basura con rating válido | Se conserva el voto sin texto; sin rating se elimina | A (con el equipo) |
 | D5 | Montaje del dataset e init de Mongo | Según el contenido de `dataset/`: preferimos montarlo en `/dataset` y orquestarlo desde nuestro initdb | C + A |
-| D6 | Reseñas con fecha `circa 2023` (184) | Una fecha dentro de 2023, auditada como aproximada (precisión: año), sin cambiar el contrato `Review`. `yesterday` ya está decidido (§6.2, R01) | A (con el equipo) |
 | D6 | Puerto publicado | `8080` | C |
 | D7 | Idiomas de traducción | Original + es, pt, fr, it, de | A |
 | D8 | Framework frontend | React + Vite + TypeScript + Tailwind | C |
 | D9 | Re-voto del mismo usuario a la misma película | Upsert: reemplaza el voto anterior | Equipo |
 | D10 | Texto de reseña obligatorio | Sí, 10 a 2.000 caracteres | Equipo |
 | D11 | Hardware disponible en el equipo (RAM, GPU) | Diseñar para CPU y 8 GB; GPU solo como perfil opcional | Equipo |
+| D12 | Reseñas con fecha `circa 2023` (184) | Una fecha dentro de 2023, auditada como aproximada (precisión: año), sin cambiar el contrato `Review`. `yesterday` ya está decidido (§6.2, R01) | A (con el equipo) |
