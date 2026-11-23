@@ -1,0 +1,8 @@
+# Solo desarrollo: docker compose -f docker-compose.yml -f docker-compose.dev.yml up ollama
+services:
+  ollama:
+    # llm_net es interna: sin este puerto, los scripts del host no llegan a Ollama.
+    ports: ["127.0.0.1:11434:11434"]
+    environment:
+      # Permite medir la concurrencia del curator; el compose de entrega la fija en M2 (ADR 0001).
+      OLLAMA_NUM_PARALLEL: 4

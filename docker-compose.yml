@@ -67,7 +67,7 @@ services:
     entrypoint: ["/bin/sh", "/init/pull-model.sh"]
     environment:
       OLLAMA_HOST: http://ollama:11434
-      LLM_MODEL: ${LLM_MODEL:-qwen2.5:3b}
+      LLM_MODEL: ${LLM_MODEL:-llama3.2:3b}
     volumes: [./infra/ollama:/init:ro]
     networks: [llm_net]
     depends_on:
