@@ -679,7 +679,9 @@ Cada regla es una función pura con tests unitarios (fixture sucio → resultado
 
 **Tareas LLM opcionales (si sobra tiempo):** L02, juez de textos cortos ambiguos para spam (`"ok"` o `"meh"` son opiniones, `"asdf"` no); L03, juez de casi-duplicados que la clave exacta no resuelve.
 
-**Elección de modelo (D3).** Candidatos a medir en semana 0 sobre CPU: `qwen2.5:3b`, `qwen2.5:1.5b`, `llama3.2:3b` (o el modelo chico vigente que mejor rinda). Medimos segundos por reseña y exactitud sobre 50 reseñas etiquetadas. Con “cientos” de reseñas nulas, el objetivo es que el paso L01 no supere ~10 minutos en una notebook común.
+**Elección de modelo (D3).** Candidatos a medir en semana 0 sobre CPU: `qwen2.5:3b`, `qwen2.5:1.5b`, `llama3.2:3b` (o el modelo chico vigente que mejor rinda). Medimos segundos por reseña y exactitud sobre 50 reseñas etiquetadas.
+
+> **Resultado ([ADR 0001](docs/adr/0001-modelo-llm.md)):** `llama3.2:3b`, una reseña por pedido. Las reseñas nulas son como máximo 928 y L01 tarda hasta ~28 min en CPU con 4 pedidos en paralelo, no los ~10 min que se habían supuesto. Ese objetivo era propio (el enunciado no fija tiempo de cold start), y bajarlo con lotes o imputando después de publicar cuesta calidad o contradice el enunciado. L01 queda dentro de la curación.
 
 ### 6.4 Auditoría y ruta `/audit`
 
@@ -897,7 +899,7 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 #### Integrante A — Datos y curación (`Alejo`)
 
 - [x] **M0** Inspeccionar `dataset/` y definir con C la estrategia de init de Mongo (D5). *(hecho por C: `dataset/` se monta de solo lectura y el script de la cátedra corre sobre una copia temporal)*
-- [ ] **M0** Benchmark de modelos en Ollama sobre CPU: segundos por reseña y exactitud sobre 50 reseñas etiquetadas → elegir modelo (D3).
+- [x] **M0** Benchmark de modelos en Ollama sobre CPU: segundos por reseña y exactitud sobre 50 reseñas etiquetadas → elegir modelo (D3). *(`llama3.2:3b`, ver ADR 0001)*
 - [x] **M0** Borrador de esquemas limpios (`movie`, `review`, `audit_event`) en `shared/contracts`. *(revisado contra el crudo; `audit_runs` se agrega en M1 y la evidencia del LLM se tipa en M2)*
 - [ ] **M1** Diagnóstico del crudo → lista definitiva de anomalías, incluidas las no enumeradas en el enunciado.
 - [ ] **M1** Reglas M01–M07 y R01–R06 con tests unitarios.
@@ -1025,7 +1027,7 @@ Cada una tiene una propuesta por defecto: si nadie objeta antes de M0, queda ado
 |---|---|---|---|
 | D1 | Lenguaje del backend | Python 3.12 + FastAPI en los cinco servicios | Equipo |
 | D2 | Proveedor LLM | Ollama local por defecto; API externa compatible con OpenAI solo como opción por `.env` | Equipo |
-| D3 | Modelo LLM | El que gane el benchmark de M0 (punto de partida: `qwen2.5:3b`; bajar a 1.5b si no rinde) | A |
+| D3 | Modelo LLM | **Decidida:** `llama3.2:3b` ([ADR 0001](docs/adr/0001-modelo-llm.md)) | A |
 | D4 | Comentario basura con rating válido | Se conserva el voto sin texto; sin rating se elimina | A (con el equipo) |
 | D5 | Montaje del dataset e init de Mongo | Según el contenido de `dataset/`: preferimos montarlo en `/dataset` y orquestarlo desde nuestro initdb | C + A |
 | D6 | Puerto publicado | `8080` | C |
