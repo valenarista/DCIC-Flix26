@@ -645,24 +645,28 @@ Lee de `<raw>`, escribe en colecciones `*_staging` y al final las renombra a `mo
 
 ### 6.2 Reglas
 
-Cada regla tiene un ID estable que se usa en el código, en `audit_events` y en la UI de `/audit`. La lista definitiva sale del diagnóstico de la semana 1: es probable que la cátedra haya inyectado anomalías que el enunciado no enumera.
+Cada regla tiene un ID estable que se usa en el código, en `audit_events` y en la UI de `/audit`. La lista sale del diagnóstico (`services/curator/app/diagnosis.py`). La columna **Crudo** cuenta los documentos afectados en el dataset de la cátedra (19.842 películas y 61.488 reseñas), y `test_diagnosis_of_the_course_dataset` fija esos números. M08, M09, R07 y R08 no estaban en el enunciado.
 
-| ID | Entidad | Anomalía | Tratamiento | Ejemplo |
-|---|---|---|---|---|
-| M01 | película | Espacios espurios en el título | `strip`, colapsar espacios internos, Unicode NFC | `"  Heat "` → `"Heat"` |
-| M02 | película | Año no entero | Extraer 4 dígitos y validar 1880–2026; si no, `null` + evento | `"2015è"` → `2015` |
-| M03 | película | Duración corrupta | Parsear `"120 min"`, `"2h 10m"`; negativos a valor absoluto si quedan en rango plausible, si no `null` | `"-95"` → `95` |
-| M04 | película | Géneros como string | Separar por coma, barra o punto y coma; mapa de sinónimos a lista canónica | `"Action, Drama"` → `["Action", "Drama"]` |
-| M05 | película | Rating de IMDb mal formado | String o coma decimal a float; escala 0–100 a 0–10; fuera de rango → `null` | `"7,8"` → `7.8` |
-| M06 | película | Fechas como strings dispares | Parseo multiformato a BSON Date UTC. Ambiguas (día y mes ≤ 12): formato dominante según el diagnóstico, marcadas `ambiguous` | `"03/12/1999"` → `ISODate(...)` |
-| M07 | película | Duplicados | Clave: título normalizado + año + director (fuzzy opcional). Canónica: la más completa; merge de campos faltantes; `merged_from` | — |
-| R01 | reseña | Fecha como string | Igual que M06 | — |
-| R02 | reseña | `movie_id` con tipo inconsistente o apuntando a un duplicado | Normalizar a ObjectId y remapear al id canónico | — |
-| R03 | reseña | Huérfana | Eliminar | — |
-| R04 | reseña | Comentario basura | Lista (`""`, `"..."`, `"none"`, `"test"`, …) + heurísticas (sin caracteres alfanuméricos, un solo carácter repetido). Con rating válido: se conserva el voto sin texto. Sin rating: se elimina (D4) | `"..."` |
-| R05 | reseña | Voto duplicado usuario+película | Conservar uno: con texto válido > más reciente > texto más largo | — |
-| R06 | reseña | Rating con tipo o rango inválido | `"4"` → `4`; fuera de 1–5 → `null` (y pasa a L01 si tiene texto) | — |
-| L01 | reseña | `rating: null` con comentario en inglés | LLM infiere entero 1–5 con confianza y justificación | — |
+| ID | Entidad | Anomalía | Crudo | Tratamiento | Ejemplo |
+|---|---|---|---|---|---|
+| M01 | película | Espacios espurios en el título | 417 | `strip`, colapsar espacios internos, Unicode NFC | `"  Heat "` → `"Heat"` |
+| M02 | película | Año inválido (string con basura, `circa`, entero negativo), `null`, o posterior al estreno | 527 | Extraer 4 dígitos (valor absoluto si es negativo) y validar 1880–2026. Si hay `released` y no coincide, vale el año más antiguo de los dos; con año `null`, el de `released` (110 de 113). Sin ninguno válido, `null` + evento `flagged` | `"2015è"`, `"circa 2013"`, `-2004`, `null` |
+| M03 | película | Duración corrupta | 333 | Parsear `"95"`, `"120 min"`, `"1h 30m"`; negativos a valor absoluto si quedan en rango plausible, si no `null`. Más de 600 min no es anomalía (miniseries como *Band of Brothers*) | `"-95"` → `95` |
+| M04 | película | Géneros como string, o con espacios alrededor dentro de la lista | 619 | Separar por coma, barra o `\|` y hacer `strip` de cada género. El vocabulario ya es canónico, no hace falta mapa de sinónimos | `"Comedy\|Drama"`, `[" Drama "]` |
+| M05 | película | Rating de IMDb mal formado | 403 | String a float, `""` → `null`; escala 0–100 a 0–10; `-1` y fuera de rango → `null` | `"7,8"` → `7.8`, `62.0` → `6.2` |
+| M06 | película | `released` que no es fecha | 0 | `released` ya es `Date` en todo el crudo: el tratamiento no se implementa | — |
+| M07 | película | Duplicados (copias de más) | 701 | Mismo grupo si coincide `imdb.id` **o** título normalizado + año + directores: ninguna clave alcanza sola (hay copias con año `null` y copias con otro `imdb.id`). Canónica: la más completa, en empate el ObjectId menor; merge de campos faltantes; `merged_from` | — |
+| M08 | película | `imdb.votes` como string | 424 | Quitar separadores de miles; `""` → `null` | `"2,819"` → `2819` |
+| M09 | película | `rated` con mayúsculas inconsistentes | 3 | Pasar a mayúsculas | `"Not Rated"` → `"NOT RATED"` |
+| R01 | reseña | Fecha que no es `Date` | 910 | ISO, `dd/mm/aaaa` (formato dominante: 105 casos solo encajan como día/mes y ninguno como mes/día; 74 ambiguos, marcados `ambiguous`) y epoch en milisegundos. `yesterday` (197): el timestamp del `_id` de la reseña (cuándo la cátedra generó el documento, 2026-11-10) menos un día. `circa 2023` (184): ver D6 | `"06/04/2024"`, `1707057516000` |
+| R02 | reseña | `movie_id` con tipo inconsistente o apuntando a un duplicado | 2.330 | Normalizar a ObjectId y remapear al id canónico. En el crudo todos son ObjectId: los 2.330 apuntan a copias | — |
+| R03 | reseña | Huérfana | 350 | Eliminar | — |
+| R04 | reseña | Comentario basura | 1.310 | Lista (`"..."`, `"none"`, `"no comment"`, `"asdf"`, `"n/a"`, `"test"`, …) + heurísticas (sin caracteres alfanuméricos, un solo carácter repetido). `"ok"`, `"good"` y `"nice"` no entran: son opiniones (L02). Con rating válido: se conserva el voto sin texto. Sin rating: se elimina (D4) | `"..."`, `"   "` |
+| R05 | reseña | Voto duplicado usuario+película | 473 | Contado después del remapeo de R02 y sin las reseñas que elimina R08 (458 en el crudo tal cual). Conservar uno: con texto válido > más reciente > texto más largo | — |
+| R06 | reseña | Rating con tipo o rango inválido | 2.084 | `"4"` → `4`; fuera de 1–5 (`0`, `6`, `10`, `100`, `999`, `-1`) → `null` (y pasa a L01 si tiene texto) | — |
+| R07 | reseña | Fecha futura | 25 | Se conserva y se audita como `flagged`. El conteo depende del momento de la corrida | `2027-01-08` |
+| R08 | reseña | `user_id` fuera del universo del enunciado (`usr_0001`–`usr_2000`) | 459 | Eliminar: son todas `"Anonymous"` sin email (228 con `user_id` vacío y 231 con `usr_0000`), no hay a quién atribuir el voto ni se pueden elegir en el selector de usuario | `""`, `"usr_0000"` |
+| L01 | reseña | `rating: null` con comentario en inglés | 928 | LLM infiere entero 1–5 con confianza y justificación | — |
 
 Cada regla es una función pura con tests unitarios (fixture sucio → resultado esperado). Lo que la validación final detecta y ninguna regla explica se audita como `UNCLASSIFIED` en lugar de ignorarse.
 
@@ -901,7 +905,7 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 - [x] **M0** Inspeccionar `dataset/` y definir con C la estrategia de init de Mongo (D5). *(hecho por C: `dataset/` se monta de solo lectura y el script de la cátedra corre sobre una copia temporal)*
 - [x] **M0** Benchmark de modelos en Ollama sobre CPU: segundos por reseña y exactitud sobre 50 reseñas etiquetadas → elegir modelo (D3). *(`llama3.2:3b`, ver ADR 0001)*
 - [x] **M0** Borrador de esquemas limpios (`movie`, `review`, `audit_event`) en `shared/contracts`. *(revisado contra el crudo; `audit_runs` se agrega en M1 y la evidencia del LLM se tipa en M2)*
-- [ ] **M1** Diagnóstico del crudo → lista definitiva de anomalías, incluidas las no enumeradas en el enunciado.
+- [x] **M1** Diagnóstico del crudo → lista definitiva de anomalías, incluidas las no enumeradas en el enunciado. *(§6.2: aparecieron M08, M09, R07 y R08 (usuarios fuera de `usr_0001`–`usr_2000`); por ahora el curator solo lo loguea, `audit_runs.diagnosis` llega con la publicación)*
 - [ ] **M1** Reglas M01–M07 y R01–R06 con tests unitarios.
 - [ ] **M1** Escritura de `audit_runs` / `audit_events`, staging + rename, `system_state` y evento `catalog.cleaned`.
 - [ ] **M1** `shared/llm.py`: cliente, salida JSON validada, reintentos y caché (lo reutiliza B).
@@ -1030,6 +1034,7 @@ Cada una tiene una propuesta por defecto: si nadie objeta antes de M0, queda ado
 | D3 | Modelo LLM | **Decidida:** `llama3.2:3b` ([ADR 0001](docs/adr/0001-modelo-llm.md)) | A |
 | D4 | Comentario basura con rating válido | Se conserva el voto sin texto; sin rating se elimina | A (con el equipo) |
 | D5 | Montaje del dataset e init de Mongo | Según el contenido de `dataset/`: preferimos montarlo en `/dataset` y orquestarlo desde nuestro initdb | C + A |
+| D6 | Reseñas con fecha `circa 2023` (184) | Una fecha dentro de 2023, auditada como aproximada (precisión: año), sin cambiar el contrato `Review`. `yesterday` ya está decidido (§6.2, R01) | A (con el equipo) |
 | D6 | Puerto publicado | `8080` | C |
 | D7 | Idiomas de traducción | Original + es, pt, fr, it, de | A |
 | D8 | Framework frontend | React + Vite + TypeScript + Tailwind | C |
