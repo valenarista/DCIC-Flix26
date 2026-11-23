@@ -49,6 +49,7 @@ MOVIE = Movie(
 REVIEW = Review(
     id="5a9427648b0beebeb69579e7",
     user_id="usr_0042",
+    user_name="Leo Roberts",
     movie_id=MOVIE_ID,
     rating=4,
     rating_source="original",

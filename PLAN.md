@@ -580,7 +580,7 @@ sequenceDiagram
 | `dcicflix.audit_events` | curator | gateway | Un documento por anomalía corregida |
 | `dcicflix.llm_cache` | curator, assistant | curator, assistant | Respuestas LLM por hash de (tarea, modelo, versión de prompt, entrada) |
 
-`<raw>` es la base que creen los scripts de la cátedra (nombre a confirmar). Ejemplos de documentos limpios:
+`<raw>` es la base que creen los scripts de la cátedra (`peliculas-proyectos`). En las colecciones limpias los ids se guardan como strings hexadecimales (el mismo valor del ObjectId crudo), igual que viajan por la API y los mensajes. El contrato vive en `shared/dcicflix_shared/contracts/documents.py`; estos son ejemplos de documentos limpios:
 
 ```json
 // dcicflix.movies
@@ -591,12 +591,17 @@ sequenceDiagram
   "runtime": 11,
   "genres": ["Short", "Western"],
   "directors": ["Edwin S. Porter"],
+  "writers": [],
   "cast": ["A.C. Abadie", "Gilbert M. 'Broncho Billy' Anderson"],
+  "countries": ["USA"],
+  "languages": ["English"],
+  "rated": "TV-G",
   "plot": "A group of bandits stage a brazen train hold-up...",
   "fullplot": "Among the earliest existing films in American cinema...",
   "poster": "https://...",
   "released": { "$date": "1903-12-01T00:00:00Z" },
   "imdb": { "rating": 7.4, "votes": 9847, "id": 439 },
+  "awards": { "wins": 1, "nominations": 0, "text": "1 win." },
   "merged_from": []
 }
 
@@ -604,10 +609,11 @@ sequenceDiagram
 {
   "_id": "5a9427648b0beebeb69579e7",
   "user_id": "usr_0042",
+  "user_name": "Leo Roberts",        // el email del crudo no pasa al catálogo limpio
   "movie_id": "573a1390f29313caabcd4135",
-  "rating": 4,
-  "rating_source": "original",      // original | llm | user
-  "text": "A landmark of early cinema...",
+  "rating": 4,                       // null solo si L01 no pudo resolverla
+  "rating_source": "original",      // original | llm | user | null (junto con rating)
+  "text": "A landmark of early cinema...",  // null si era basura y se conservó el voto (D4)
   "date": { "$date": "2012-03-26T23:20:16Z" },
   "source": "seed",                  // seed | user
   "interaction_id": null
@@ -812,7 +818,7 @@ dcic-flix26/
 │       ├── messaging.py         # conexión, declare_topology(), publish con confirms
 │       ├── state.py             # lectura/escritura tipada de system_state
 │       ├── llm.py               # cliente LLM, salida JSON validada, reintentos, caché
-│       └── contracts/           # modelos Pydantic de mensajes y documentos (en v0 los ids son strings hex; A decide si pasan a ObjectId)
+│       └── contracts/           # modelos Pydantic de mensajes y documentos (ids como strings hex, también en Mongo)
 ├── services/
 │   ├── gateway/
 │   │   ├── Dockerfile  pyproject.toml  uv.lock
@@ -894,7 +900,7 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 
 - [x] **M0** Inspeccionar `dataset/` y definir con C la estrategia de init de Mongo (D5). *(hecho por C: `dataset/` se monta de solo lectura y el script de la cátedra corre sobre una copia temporal)*
 - [x] **M0** Benchmark de modelos en Ollama sobre CPU: segundos por reseña y exactitud sobre 50 reseñas etiquetadas → elegir modelo (D3). *(`llama3.2:3b`, ver ADR 0001)*
-- [ ] **M0** Borrador de esquemas limpios (`movie`, `review`, `audit_event`) en `shared/contracts`. *(C dejó un borrador v0 en `documents.py`; A lo revisa y lo ajusta)*
+- [x] **M0** Borrador de esquemas limpios (`movie`, `review`, `audit_event`) en `shared/contracts`. *(revisado contra el crudo; `audit_runs` se agrega en M1 y la evidencia del LLM se tipa en M2)*
 - [ ] **M1** Diagnóstico del crudo → lista definitiva de anomalías, incluidas las no enumeradas en el enunciado.
 - [ ] **M1** Reglas M01–M07 y R01–R06 con tests unitarios.
 - [ ] **M1** Escritura de `audit_runs` / `audit_events`, staging + rename, `system_state` y evento `catalog.cleaned`.
