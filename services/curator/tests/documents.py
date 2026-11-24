@@ -34,6 +34,7 @@ def review(movie_id: ObjectId, **fields: object) -> dict:
         "_id": ObjectId(),
         "movie_id": movie_id,
         "user_id": "usr_0001",
+        "user_name": "Leo Roberts",
         "rating": 4,
         "comment": "Tense and beautifully shot.",
         "date": datetime(2025, 3, 1, tzinfo=UTC),
