@@ -92,6 +92,7 @@ version = "0.1.0"
 source = { directory = "../../shared" }
 dependencies = [
     { name = "aio-pika" },
+    { name = "httpx" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pymongo" },
@@ -100,6 +101,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "aio-pika", specifier = "==10.2.1" },
+    { name = "httpx", specifier = "==0.28.1" },
     { name = "pydantic", specifier = "==2.14.2" },
     { name = "pydantic-settings", specifier = "==2.16.2" },
     { name = "pymongo", specifier = "==4.19.0" },
