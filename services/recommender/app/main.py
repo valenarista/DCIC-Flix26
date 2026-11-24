@@ -1,13 +1,17 @@
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 
 from app.config import Settings
-from app.routers import health
+from app.errors import register_error_handlers
+from app.lifecycle import LifecycleCoordinator
+from app.middleware import request_id_middleware
+from app.routers import health, recommendations
 from dcicflix_shared.logging import setup_logging
-from dcicflix_shared.messaging import connect_broker, declare_topology, open_channel
+from dcicflix_shared.messaging import connect_broker
 from dcicflix_shared.mongo import connect_mongo
 
 settings = Settings()
@@ -18,18 +22,36 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     mongo = await connect_mongo(settings.mongo_uri)
-    broker = await connect_broker(settings.rabbitmq_url)
-    channel = await open_channel(broker)
-    await declare_topology(channel)
-    app.state.db = mongo[settings.mongo_db]
-    app.state.broker = broker
-    logger.info("recommender started")
     try:
+        broker = await connect_broker(settings.rabbitmq_url)
+    except Exception:
+        await mongo.close()
+        raise
+    db = mongo[settings.mongo_db]
+    app.state.db = db
+    app.state.broker = broker
+    app.state.model = None
+
+    coordinator = LifecycleCoordinator(
+        app=app,
+        db=db,
+        broker=broker,
+        models_dir=Path(settings.models_dir),
+        service_name=settings.service_name,
+    )
+    try:
+        await coordinator.start()
+        logger.info("recommender started")
         yield
     finally:
+        await coordinator.stop()
         await broker.close()
         await mongo.close()
 
 
 app = FastAPI(title="DCIC-Flix26 recommender", lifespan=lifespan)
+app.state.model = None
+app.middleware("http")(request_id_middleware)
+register_error_handlers(app)
 app.include_router(health.router)
+app.include_router(recommendations.router)

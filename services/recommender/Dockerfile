@@ -11,7 +11,8 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 COPY app ./app
 
 FROM python:3.12.15-slim-bookworm
-RUN useradd --system --uid 10001 --no-create-home app
+RUN useradd --system --uid 10001 --no-create-home app \
+    && mkdir -p /models && chown app:app /models
 COPY --from=builder /opt/services/app /opt/services/app
 WORKDIR /opt/services/app
 ENV PATH="/opt/services/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
