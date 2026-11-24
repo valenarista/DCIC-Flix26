@@ -4,7 +4,11 @@ version = "0.1.0"
 requires-python = "==3.12.*"
 dependencies = [
   "dcicflix-shared",
+  "pymongo==4.19.0",
 ]
+
+[dependency-groups]
+dev = ["pytest==9.2.0"]
 
 # La ruta relativa es la misma dentro del Dockerfile (/opt/services/app -> /opt/shared).
 [tool.uv.sources]

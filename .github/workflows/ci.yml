@@ -64,7 +64,7 @@ jobs:
           - { project: services/recommender, source: app, tests: true }
           - { project: services/assistant, source: app, tests: false }
           - { project: services/ingest-worker, source: app, tests: false }
-          - { project: services/curator, source: app, tests: false }
+          - { project: services/curator, source: app, tests: true }
     defaults:
       run:
         working-directory: ${{ matrix.project }}
