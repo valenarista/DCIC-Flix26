@@ -13,7 +13,7 @@ import numpy as np
 from scipy.sparse import load_npz, save_npz
 from sklearn.feature_extraction.text import TfidfVectorizer
 
-from app.catalog import CatalogSnapshot
+from app.catalog import ANONYMOUS_USER_IDS, CatalogSnapshot
 from app.collaborative import RatingRow, covisitation, train_svd
 from app.content import build_soup, expand_search_query, fit_tfidf, top_k_neighbors
 from app.hybrid import SIMILAR_BY_COVIS, HybridIndex, blend_similar, rank_for_user
@@ -202,6 +202,23 @@ class RecommenderModel:
             fallback=True,
             items=items,
         )
+
+    def apply_interaction(self, user_id: str, movie_id: str, rating: int) -> bool:
+        """Fold-in (PLAN.md §7.5): rehace el perfil SVD y el top-50 de un solo usuario
+        sin tocar los factores de las películas. Bloquea unos milisegundos: se llama
+        desde un hilo, nunca dentro de un request."""
+        user_id = user_id.strip()
+        if user_id in ANONYMOUS_USER_IDS:
+            return False
+        idx = self.id_to_idx.get(movie_id)
+        if idx is None:
+            return False
+        ratings = {**self.user_ratings.get(user_id, {}), idx: rating}
+        svd = self.index.svd
+        params = svd.fold_in(ratings) if svd is not None else None
+        self.user_top_k[user_id] = rank_for_user(self.index, ratings, params)
+        self.user_ratings[user_id] = ratings
+        return True
 
     def _similar_reason(self, source: int, target: int, kind: int) -> str:
         if kind == SIMILAR_BY_COVIS:

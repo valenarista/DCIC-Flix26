@@ -65,8 +65,17 @@ async def load_clean_catalog(db: AsyncDatabase) -> CatalogSnapshot:
             )
         )
 
+    return CatalogSnapshot(movies=movies, reviews=await _load_reviews(db, {}))
+
+
+async def load_user_reviews(db: AsyncDatabase) -> list[ReviewRecord]:
+    """Votos hechos desde la UI: los únicos que cambian después de la curación."""
+    return await _load_reviews(db, {"source": "user"})
+
+
+async def _load_reviews(db: AsyncDatabase, query: dict) -> list[ReviewRecord]:
     reviews: list[ReviewRecord] = []
-    async for raw in db.reviews.find({}):
+    async for raw in db.reviews.find(query):
         review = Review.model_validate(_normalize_doc_id(raw))
         if review.rating is None or review.user_id.strip() in ANONYMOUS_USER_IDS:
             continue
@@ -79,5 +88,4 @@ async def load_clean_catalog(db: AsyncDatabase) -> CatalogSnapshot:
                 imputed=review.rating_source == "llm",
             )
         )
-
-    return CatalogSnapshot(movies=movies, reviews=reviews)
+    return reviews
