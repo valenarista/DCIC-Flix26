@@ -113,9 +113,7 @@ async def curate(db: AsyncDatabase, raw: AsyncDatabase, now: datetime) -> tuple[
     return run_id, catalog
 
 
-async def announce(
-    channel, producer: str, run_id: str, catalog: CleanCatalog
-) -> None:
+async def announce(channel, producer: str, run_id: str, catalog: CleanCatalog) -> None:
     """Va después de escribir `system_state`, que es la fuente de verdad (PLAN.md §4.1): si
     el curator muere antes de publicar, el recommender igual ve la curación terminada
     cuando lee el estado al arrancar."""

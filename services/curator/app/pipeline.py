@@ -240,9 +240,7 @@ class CleanCatalog:
     postconditions: Postconditions
 
 
-def validate(
-    movies: list[dict], reviews: list[dict], audit: Audit, now: datetime
-) -> CleanCatalog:
+def validate(movies: list[dict], reviews: list[dict], audit: Audit, now: datetime) -> CleanCatalog:
     """Paso 9. Los detectores del diagnóstico corren sobre lo ya tratado y se suman al
     contrato, la integridad referencial y la unicidad, que no dependen de ellos."""
     after = Diagnosis(movies, now)

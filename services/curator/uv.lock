@@ -52,6 +52,7 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "dcicflix-shared" },
+    { name = "pydantic" },
     { name = "pymongo" },
 ]
 
@@ -63,6 +64,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "dcicflix-shared", directory = "../../shared" },
+    { name = "pydantic", specifier = "==2.14.2" },
     { name = "pymongo", specifier = "==4.19.0" },
 ]
 
