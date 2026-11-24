@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -47,7 +48,14 @@ def _loaded_model() -> RecommenderModel:
                 imdb_votes=900,
             ),
         ],
-        reviews=[ReviewRecord(user_id="usr_0042", movie_id="573a1390f29313caabcd0001", rating=5)],
+        reviews=[
+            ReviewRecord(
+                user_id="usr_0042",
+                movie_id="573a1390f29313caabcd0001",
+                rating=5,
+                date=datetime(2024, 3, 26, tzinfo=UTC),
+            )
+        ],
     )
     return RecommenderModel.train(catalog, "cur-test")
 

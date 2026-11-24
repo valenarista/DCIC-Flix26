@@ -10,6 +10,7 @@ dependencies = [
   "pydantic==2.14.2",
   "pymongo==4.19.0",
   "scikit-learn==1.9.1",
+  "scikit-surprise==1.1.5",
   "scipy==1.18.1",
   "uvicorn==0.54.0",
 ]
