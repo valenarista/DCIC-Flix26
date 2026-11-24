@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from dcicflix_shared.contracts.documents import AuditEvent, Movie, Review
+from dcicflix_shared.contracts.documents import AuditEvent, AuditRun, Movie, Review
 
 MOVIE_ID = "573a1390f29313caabcd4135"
 
@@ -82,3 +82,19 @@ def test_audit_event_rule_format(rule, valid):
     else:
         with pytest.raises(ValidationError):
             AuditEvent.model_validate(event)
+
+
+def test_audit_run_counts_corrections_by_rule_and_action():
+    run = AuditRun.model_validate(
+        {
+            "run_id": "cur-20261120-180004",
+            "rules_version": 1,
+            "status": "done",
+            "started_at": "2026-11-20T18:00:04Z",
+            "diagnosis": {"M07": 701, "UNCLASSIFIED": 0},
+            "corrections": {"M07": {"merged": 701}, "R01": {"updated": 840, "flagged": 70}},
+        }
+    )
+    assert run.corrections["R01"]["flagged"] == 70
+    with pytest.raises(ValidationError):
+        AuditRun.model_validate({**run.model_dump(), "corrections": {"M07": {"fixed": 1}}})

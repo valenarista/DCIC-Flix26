@@ -74,14 +74,46 @@ class Review(BaseModel):
         return self
 
 
+AuditAction = Literal["updated", "deleted", "merged", "imputed", "remapped", "flagged"]
+
+
 class AuditEvent(BaseModel):
     run_id: str
     rule: RuleId
     entity: Literal["movie", "review"]
     entity_id: ObjectIdHex
     # flagged: detectado pero no corregido (fecha ambigua, UNCLASSIFIED, L01 sin resolver).
-    action: Literal["updated", "deleted", "merged", "imputed", "remapped", "flagged"]
+    action: AuditAction
     before: dict
     after: dict
     evidence: dict | None = None
     ts: datetime
+
+
+class Postconditions(BaseModel):
+    """El "después" de la validación final (PLAN.md §6.1, paso 9). `detectors` vuelve a
+    correr los detectores del diagnóstico: solo las reglas que marcan sin corregir pueden
+    quedar por encima de 0."""
+
+    detectors: dict[RuleId, int]
+    movies: int
+    reviews: int
+    unclassified: int
+    orphan_reviews: int
+    duplicate_votes: int
+
+
+class AuditRun(BaseModel):
+    """Una corrida del curator. `diagnosis` es el "antes" y `postconditions` el "después";
+    `corrections` cuenta los `audit_events` por regla y acción."""
+
+    run_id: str
+    rules_version: int
+    status: Literal["running", "done", "failed"]
+    started_at: datetime
+    finished_at: datetime | None = None
+    durations: dict[str, float] = {}
+    diagnosis: dict[RuleId, int] = {}
+    corrections: dict[RuleId, dict[AuditAction, int]] = {}
+    postconditions: Postconditions | None = None
+    error: str | None = None

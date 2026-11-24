@@ -1,12 +1,10 @@
 import asyncio
 import logging
-import time
 from datetime import UTC, datetime
 
-from pymongo.asynchronous.database import AsyncDatabase
-
 from app.config import Settings
-from app.diagnosis import Diagnosis
+from app.curation import announce, curate
+from app.pipeline import RULES_VERSION
 from dcicflix_shared.logging import setup_logging
 from dcicflix_shared.messaging import connect_broker, declare_topology, open_channel
 from dcicflix_shared.mongo import connect_mongo
@@ -16,38 +14,20 @@ settings = Settings()
 setup_logging(settings.service_name, settings.log_level)
 logger = logging.getLogger(__name__)
 
-REVIEW_FIELDS = {"movie_id": 1, "user_id": 1, "rating": 1, "comment": 1, "date": 1}
-
-
-async def run_diagnosis(raw: AsyncDatabase) -> Diagnosis:
-    started = time.monotonic()
-    diagnosis = Diagnosis(await raw.movies.find().to_list(), now=datetime.now(UTC))
-    async for review in raw.reviews.find({}, REVIEW_FIELDS):
-        diagnosis.add_review(review)
-    for rule, count in diagnosis.counts.items():
-        logger.info("diagnosis %s: %d", rule, count)
-    logger.info(
-        "diagnosis finished in %.1fs over %d movies and %d reviews",
-        time.monotonic() - started,
-        diagnosis.movies,
-        diagnosis.reviews,
-    )
-    return diagnosis
-
 
 async def main() -> None:
     mongo = await connect_mongo(settings.mongo_uri)
     broker = await connect_broker(settings.rabbitmq_url)
     try:
-        await declare_topology(await open_channel(broker))
-        state = await read_state(mongo[settings.mongo_db])
-        logger.info(
-            "curation status=%s, active catalog=%s",
-            state.curation.status,
-            state.catalog.active,
-        )
-        if state.curation.status != "done":
-            await run_diagnosis(mongo[settings.raw_db])
+        channel = await open_channel(broker)
+        await declare_topology(channel)
+        db = mongo[settings.mongo_db]
+        state = await read_state(db)
+        if state.curation.status == "done" and state.curation.rules_version == RULES_VERSION:
+            logger.info("catalog already curated by run %s", state.catalog.version)
+            return
+        run_id, catalog = await curate(db, mongo[settings.raw_db], datetime.now(UTC))
+        await announce(channel, settings.service_name, run_id, catalog)
     finally:
         await broker.close()
         await mongo.close()
