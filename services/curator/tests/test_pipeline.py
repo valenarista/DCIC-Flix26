@@ -9,6 +9,7 @@ from app.pipeline import (
     clean_movies,
     clean_reviews,
     diagnose,
+    keep_user_reviews,
     validate,
 )
 
@@ -123,6 +124,65 @@ def test_document_outside_the_contract_is_unclassified():
 def test_reviews_of_an_unclassified_movie_stop_the_publication():
     with pytest.raises(CurationError):
         run([movie(1, cast=[1])], [review(oid(1))])
+
+
+def user_review(movie_id, **fields):
+    """Un voto como lo deja el ingest-worker en `reviews`: ya en forma limpia."""
+    return {
+        "_id": str(oid(900)),
+        "user_id": "usr_0001",
+        "user_name": "Leo Roberts",
+        "movie_id": str(movie_id),
+        "rating": 2,
+        "rating_source": "user",
+        "text": "Changed my mind.",
+        "date": datetime(2026, 11, 20, tzinfo=UTC),
+        "source": "user",
+        "interaction_id": "int-1",
+    } | fields
+
+
+def test_user_reviews_survive_a_new_curation():
+    catalog, audit = run([movie(1), movie(2, title="Ronin")], [review(oid(1))])
+
+    kept = keep_user_reviews(catalog, [user_review(oid(2))], audit)
+
+    assert [(r["movie_id"], r["source"]) for r in kept.reviews] == [
+        (str(oid(1)), "seed"),
+        (str(oid(2)), "user"),
+    ]
+    assert kept.postconditions.reviews == 2
+    assert audit.events == []
+
+
+def test_user_vote_replaces_the_seed_review_of_the_same_movie():
+    catalog, audit = run([movie(1)], [review(oid(1))])
+
+    kept = keep_user_reviews(catalog, [user_review(oid(1))], audit)
+
+    [only] = kept.reviews
+    assert (only["source"], only["rating"], only["interaction_id"]) == ("user", 2, "int-1")
+    assert kept.postconditions.reviews == 1
+
+
+def test_user_vote_on_a_merged_copy_is_remapped():
+    catalog, audit = run([movie(1), movie(2, title="Heat ")], [])
+
+    kept = keep_user_reviews(catalog, [user_review(oid(2))], audit)
+
+    assert [r["movie_id"] for r in kept.reviews] == [str(oid(1))]
+    [event] = events(audit, "R02")
+    assert (event["action"], event["after"]) == ("remapped", {"movie_id": str(oid(1))})
+
+
+def test_user_vote_on_a_missing_movie_is_audited_as_orphan():
+    catalog, audit = run([movie(1)], [])
+
+    kept = keep_user_reviews(catalog, [user_review(oid(7))], audit)
+
+    assert kept.reviews == []
+    [event] = events(audit, "R03")
+    assert (event["action"], event["before"]) == ("deleted", {"movie_id": str(oid(7))})
 
 
 def test_curation_of_the_course_dataset():
