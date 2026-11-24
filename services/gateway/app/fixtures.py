@@ -11,7 +11,6 @@ from app.schemas import (
     LlmCalibration,
     MovieSummary,
     Page,
-    Recommendation,
     RuleCount,
     TranslateItem,
     TranslateResponse,
@@ -79,10 +78,6 @@ USERS = [UserSummary(user_id="usr_0042", user_name="Leo Roberts", review_count=3
 
 INTERACTION_ACCEPTED = InteractionAccepted(interaction_id=INTERACTION_ID)
 INTERACTION_STATUS = InteractionStatus(interaction_id=INTERACTION_ID, status="persisted")
-
-RECOMMENDATIONS = [
-    Recommendation(movie=MOVIE_SUMMARY, score=0.91, explanation="Porque valoraste alto Heat")
-]
 
 AUDIT_SUMMARY = AuditSummary(
     run_id="cur-20261120-1800",

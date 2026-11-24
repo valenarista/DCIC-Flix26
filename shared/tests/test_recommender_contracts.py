@@ -23,6 +23,14 @@ def test_recommended_item_round_trip():
     item = RecommendedItem.model_validate(ITEM)
     assert item.movie_id == ITEM["movie_id"]
     assert item.score == pytest.approx(0.91)
+    assert item.genres == []
+    assert item.imdb_rating is None
+
+
+def test_recommended_item_carries_card_metadata():
+    item = RecommendedItem.model_validate({**ITEM, "genres": ["Western"], "imdb_rating": 7.4})
+    assert item.genres == ["Western"]
+    assert item.imdb_rating == pytest.approx(7.4)
 
 
 @pytest.mark.parametrize("field", ["movie_id", "title"])
