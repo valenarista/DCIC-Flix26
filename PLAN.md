@@ -912,7 +912,7 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 - [x] **M1** Diagnóstico del crudo → lista definitiva de anomalías, incluidas las no enumeradas en el enunciado. *(§6.2: aparecieron M08, M09, R07 y R08 (usuarios fuera de `usr_0001`–`usr_2000`); por ahora el curator solo lo loguea, `audit_runs.diagnosis` llega con la publicación)*
 - [x] **M1** Reglas M01–M09 y R01–R08 con tests unitarios. *(cada regla en su módulo con detector y tratamiento puros; el diagnóstico usa esos detectores. M06 solo detecta)*
 - [x] **M1** Escritura de `audit_runs` / `audit_events`, staging + rename, `system_state` y evento `catalog.cleaned`. *(`pipeline.py` compone las reglas en memoria y `publication.py` publica; `audit_events` también pasa por staging. Sobre el crudo quedan 19.141 películas y 60.206 reseñas, 0 `UNCLASSIFIED`. Pendiente para cuando suba `rules_version`: conservar las reseñas `source: user` al reemplazar `reviews`)*
-- [ ] **M1** `shared/llm.py`: cliente, salida JSON validada, reintentos y caché (lo reutiliza B).
+- [x] **M1** `shared/llm.py`: cliente, salida JSON validada, reintentos y caché (lo reutiliza B). *(`LlmClient.complete()` valida con Pydantic, reintenta 2 veces las respuestas inválidas y 3 los errores de red/5xx; la caché va por hash de tarea, modelo, `prompt_version` y mensajes. Las variables `LLM_*` entran al compose y la concurrencia se limita en el servicio que lo use: L01 en M2, assistant de B)*
 - [ ] **M2** L01 con few-shot, progreso y reanudación; calibración con métricas.
 - [ ] **M2** Router `audit` en el gateway + página `/audit` completa.
 - [ ] **M2** Módulo `translate` del assistant + toggle y selector de idioma en la UI.
