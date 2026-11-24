@@ -657,12 +657,12 @@ Cada regla tiene un ID estable que se usa en el código, en `audit_events` y en 
 | M02 | película | Año inválido (string con basura, `circa`, entero negativo), `null`, o posterior al estreno | 527 | Extraer 4 dígitos (valor absoluto si es negativo) y validar 1880–2026. Si hay `released` y no coincide, vale el año más antiguo de los dos; con año `null`, el de `released` (110 de 113). Sin ninguno válido, `null` + evento `flagged` | `"2015è"`, `"circa 2013"`, `-2004`, `null` |
 | M03 | película | Duración corrupta | 333 | Parsear `"95"`, `"120 min"`, `"1h 30m"`; negativos a valor absoluto si quedan en rango plausible, si no `null`. Más de 600 min no es anomalía (miniseries como *Band of Brothers*) | `"-95"` → `95` |
 | M04 | película | Géneros como string, o con espacios alrededor dentro de la lista | 619 | Separar por coma, barra o `\|` y hacer `strip` de cada género. El vocabulario ya es canónico, no hace falta mapa de sinónimos | `"Comedy\|Drama"`, `[" Drama "]` |
-| M05 | película | Rating de IMDb mal formado | 403 | String a float, `""` → `null`; escala 0–100 a 0–10; `-1` y fuera de rango → `null` | `"7,8"` → `7.8`, `62.0` → `6.2` |
+| M05 | película | Rating de IMDb mal formado | 403 | String a float, `""` → `null`; escala 0–100 a 0–10 solo si el valor es entero (IMDb usa un decimal); `-1` y fuera de rango → `null`. Los 61 `14.5` no son escala (sus copias duplicadas tienen 5.2, 6.1 o 6.4) y quedan `null` | `"7,8"` → `7.8`, `62.0` → `6.2` |
 | M06 | película | `released` que no es fecha | 0 | `released` ya es `Date` en todo el crudo: el tratamiento no se implementa | — |
 | M07 | película | Duplicados (copias de más) | 701 | Mismo grupo si coincide `imdb.id` **o** título normalizado + año + directores: ninguna clave alcanza sola (hay copias con año `null` y copias con otro `imdb.id`). Canónica: la más completa, en empate el ObjectId menor; merge de campos faltantes; `merged_from` | — |
 | M08 | película | `imdb.votes` como string | 424 | Quitar separadores de miles; `""` → `null` | `"2,819"` → `2819` |
 | M09 | película | `rated` con mayúsculas inconsistentes | 3 | Pasar a mayúsculas | `"Not Rated"` → `"NOT RATED"` |
-| R01 | reseña | Fecha que no es `Date` | 910 | ISO, `dd/mm/aaaa` (formato dominante: 105 casos solo encajan como día/mes y ninguno como mes/día; 74 ambiguos, marcados `ambiguous`) y epoch en milisegundos. `yesterday` (197): el timestamp del `_id` de la reseña (cuándo la cátedra generó el documento, 2026-11-10) menos un día. `circa 2023` (184): ver D12 | `"06/04/2024"`, `1707057516000` |
+| R01 | reseña | Fecha que no es `Date` | 910 | ISO, `dd/mm/aaaa` (formato dominante: 105 casos solo encajan como día/mes y ninguno como mes/día; 70 ambiguos, leídos como día/mes y marcados `ambiguous`; los 4 con día igual al mes no lo son) y epoch en milisegundos. `yesterday` (197): el timestamp del `_id` de la reseña (cuándo la cátedra generó el documento, 2026-11-10) menos un día. `circa 2023` (184): ver D12 | `"06/04/2024"`, `1707057516000` |
 | R02 | reseña | `movie_id` con tipo inconsistente o apuntando a un duplicado | 2.330 | Normalizar a ObjectId y remapear al id canónico. En el crudo todos son ObjectId: los 2.330 apuntan a copias | — |
 | R03 | reseña | Huérfana | 350 | Eliminar | — |
 | R04 | reseña | Comentario basura | 1.310 | Lista (`"..."`, `"none"`, `"no comment"`, `"asdf"`, `"n/a"`, `"test"`, …) + heurísticas (sin caracteres alfanuméricos, un solo carácter repetido). `"ok"`, `"good"` y `"nice"` no entran: son opiniones (L02). Con rating válido: se conserva el voto sin texto. Sin rating: se elimina (D4) | `"..."`, `"   "` |
@@ -839,8 +839,8 @@ dcic-flix26/
 │   ├── curator/
 │   │   └── app/
 │   │       ├── pipeline.py  diagnosis.py  audit.py  calibration.py
-│   │       ├── rules/movies/    # m01_title.py … m07_dedup.py
-│   │       ├── rules/reviews/   # r01_date.py … r06_rating.py
+│   │       ├── rules/movies/    # m01_title.py … m09_rated.py: detector + tratamiento
+│   │       ├── rules/reviews/   # r01_date.py … r08_user.py
 │   │       └── llm/imputation.py
 │   ├── recommender/
 │   │   └── app/                 # training/, serving/, eval/
@@ -910,7 +910,7 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 - [x] **M0** Benchmark de modelos en Ollama sobre CPU: segundos por reseña y exactitud sobre 50 reseñas etiquetadas → elegir modelo (D3). *(`llama3.2:3b`, ver ADR 0001)*
 - [x] **M0** Borrador de esquemas limpios (`movie`, `review`, `audit_event`) en `shared/contracts`. *(revisado contra el crudo; `audit_runs` se agrega en M1 y la evidencia del LLM se tipa en M2)*
 - [x] **M1** Diagnóstico del crudo → lista definitiva de anomalías, incluidas las no enumeradas en el enunciado. *(§6.2: aparecieron M08, M09, R07 y R08 (usuarios fuera de `usr_0001`–`usr_2000`); por ahora el curator solo lo loguea, `audit_runs.diagnosis` llega con la publicación)*
-- [ ] **M1** Reglas M01–M07 y R01–R06 con tests unitarios.
+- [x] **M1** Reglas M01–M09 y R01–R08 con tests unitarios. *(cada regla en su módulo con detector y tratamiento puros; el diagnóstico usa esos detectores. M06 solo detecta. Falta componerlas en `pipeline.py` con staging y auditoría)*
 - [ ] **M1** Escritura de `audit_runs` / `audit_events`, staging + rename, `system_state` y evento `catalog.cleaned`.
 - [ ] **M1** `shared/llm.py`: cliente, salida JSON validada, reintentos y caché (lo reutiliza B).
 - [ ] **M2** L01 con few-shot, progreso y reanudación; calibración con métricas.
@@ -1044,4 +1044,4 @@ Cada una tiene una propuesta por defecto: si nadie objeta antes de M0, queda ado
 | D9 | Re-voto del mismo usuario a la misma película | Upsert: reemplaza el voto anterior | Equipo |
 | D10 | Texto de reseña obligatorio | Sí, 10 a 2.000 caracteres | Equipo |
 | D11 | Hardware disponible en el equipo (RAM, GPU) | Diseñar para CPU y 8 GB; GPU solo como perfil opcional | Equipo |
-| D12 | Reseñas con fecha `circa 2023` (184) | Una fecha dentro de 2023, auditada como aproximada (precisión: año), sin cambiar el contrato `Review`. `yesterday` ya está decidido (§6.2, R01) | A (con el equipo) |
+| D12 | Reseñas con fecha `circa 2023` (184) | El 1 de julio de 2023 (la mitad del año, el error máximo más chico), auditada como aproximada (precisión: año), sin cambiar el contrato `Review`. `yesterday` ya está decidido (§6.2, R01) | A (con el equipo) |

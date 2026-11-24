@@ -1,52 +1,9 @@
-import gzip
 from datetime import UTC, datetime
-from pathlib import Path
 
 import pytest
-from bson import ObjectId, json_util
-from bson.json_util import JSONOptions
+from tests.documents import NOW, load_raw, movie, oid, review
 
-from app.diagnosis import (
-    Diagnosis,
-    canonical_ids,
-    is_junk_comment,
-    movie_anomalies,
-    review_anomalies,
-)
-
-NOW = datetime(2026, 11, 23, tzinfo=UTC)
-DATASET = Path(__file__).resolve().parents[3] / "dataset"
-# Igual que el cliente de shared/mongo.py, que devuelve fechas con zona horaria.
-MONGO_LIKE = JSONOptions(tz_aware=True, tzinfo=UTC)
-
-
-def oid(n: int) -> ObjectId:
-    return ObjectId(f"{n:024x}")
-
-
-def movie(n: int, **fields: object) -> dict:
-    return {
-        "_id": oid(n),
-        "title": "Heat",
-        "year": 1995,
-        "runtime": 170,
-        "genres": ["Action", "Crime"],
-        "directors": ["Michael Mann"],
-        "imdb": {"rating": 8.2, "votes": 450000, "id": 113277 + n},
-        "released": datetime(1995, 12, 15, tzinfo=UTC),
-        "rated": "R",
-    } | fields
-
-
-def review(movie_id: ObjectId, **fields: object) -> dict:
-    return {
-        "_id": ObjectId(),
-        "movie_id": movie_id,
-        "user_id": "usr_0001",
-        "rating": 4,
-        "comment": "Tense and beautifully shot.",
-        "date": datetime(2025, 3, 1, tzinfo=UTC),
-    } | fields
+from app.diagnosis import Diagnosis, movie_anomalies, review_anomalies
 
 
 def test_clean_movie_has_no_anomalies():
@@ -118,33 +75,6 @@ def test_review_anomaly_is_detected(fields, rule):
     assert review_anomalies(review(oid(1), **fields), NOW) == {rule}
 
 
-@pytest.mark.parametrize("text", ["ok", "good", "Meh, too long.", "10/10"])
-def test_short_opinions_are_not_junk(text):
-    assert not is_junk_comment(text)
-
-
-@pytest.mark.parametrize("text", ["", "aaaa", "!!!", "asdfghjkl", None])
-def test_junk_comments(text):
-    assert is_junk_comment(text)
-
-
-def test_duplicates_join_through_either_key():
-    original = movie(1, imdb={"rating": 8.2, "votes": 450000, "id": 7})
-    same_imdb_without_year = movie(2, year=None, imdb={"id": 7})
-    same_title_other_imdb = movie(3, title=" heat", imdb={"id": 99})
-    unrelated = movie(4, title="Heat", year=1986)
-
-    canonical = canonical_ids([same_imdb_without_year, same_title_other_imdb, original, unrelated])
-
-    assert canonical == {oid(1): oid(1), oid(2): oid(1), oid(3): oid(1), oid(4): oid(4)}
-
-
-def test_most_complete_copy_wins_even_if_newer():
-    sparse = movie(1, genres=[], rated=None)
-    complete = movie(2)
-    assert canonical_ids([sparse, complete])[oid(1)] == oid(2)
-
-
 def test_cross_document_review_rules():
     diagnosis = Diagnosis([movie(1), movie(2, title="Heat ")], NOW)
     diagnosis.add_review(review(oid(1)))
@@ -162,11 +92,6 @@ def test_cross_document_review_rules():
         1,
     )
     assert diagnosis.reviews == 5
-
-
-def load_raw(name: str) -> list[dict]:
-    with gzip.open(DATASET / name, "rt", encoding="utf-8") as lines:
-        return [json_util.loads(line, json_options=MONGO_LIKE) for line in lines if line.strip()]
 
 
 def test_diagnosis_of_the_course_dataset():
