@@ -5,9 +5,9 @@ from collections.abc import Iterable, Sequence
 
 from bson import ObjectId
 
-from app.rules.base import Document, Fix, is_int
-from app.rules.movies.m01_title import normalize_title
+from app.rules.base import Document, Fix
 from dcicflix_shared.contracts.documents import YEAR_MAX, YEAR_MIN
+from dcicflix_shared.normalize import is_int, normalize_title
 
 _EMPTY = (None, "", [], {})
 
