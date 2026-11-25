@@ -1,0 +1,30 @@
+import { Link, Outlet } from "react-router";
+import { SearchBox } from "./SearchBox";
+import { StatusBanner } from "./StatusBanner";
+import { UserSelect } from "./UserSelect";
+
+export function Layout() {
+  return (
+    <>
+      <a
+        href="#contenido"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-2 focus:z-50 focus:bg-bone focus:px-3 focus:py-2 focus:text-ink"
+      >
+        Saltar al contenido
+      </a>
+      <header className="sticky top-0 z-20 border-b border-edge bg-ink">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3 sm:px-6">
+          <Link to="/" className="display text-3xl">
+            DCIC-Flix26
+          </Link>
+          <SearchBox />
+          <UserSelect />
+        </div>
+      </header>
+      <StatusBanner />
+      <main id="contenido" className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6">
+        <Outlet />
+      </main>
+    </>
+  );
+}

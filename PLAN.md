@@ -878,7 +878,7 @@ El paquete `shared/` entra a cada imagen con `build.additional_contexts` de Comp
 
 **Plantilla de servicio Python** (idéntica en los cinco): `app/main.py`, `app/config.py` (hereda de `shared`), `app/routers/` o `app/handlers/`, `tests/`; Dockerfile multi-stage con `uv`, usuario no-root, `.dockerignore`; endpoints `/health` y `/ready`. En M0 la carpeta `tests/` solo existe donde ya hay lógica (`shared` y `gateway`): cada servicio la crea con su primera prueba. El `/ready` del assistant solo chequea Mongo hasta que use el LLM.
 
-**CI (GitHub Actions):** `ruff check`, `ruff format --check`, `pytest` por servicio, ESLint + `tsc`, `deptry` y `knip`, y `docker compose build`.
+**CI (GitHub Actions):** `ruff check`, `ruff format --check`, `pytest` por servicio, ESLint + `tsc`, `vitest`, `deptry` y `knip`, y `docker compose build`.
 
 **Reuniones:** martes (revisión de hito, 45 min) y viernes (sincronización corta, 20 min). El resto, asincrónico por el canal del grupo.
 
