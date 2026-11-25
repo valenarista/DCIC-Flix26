@@ -75,7 +75,7 @@ Todas las imágenes de Docker Hub van con **versión fijada** (nada de `latest` 
 
 | # | Servicio | Responsabilidad | Tecnología | Redes | Ciclo de vida |
 |---|---|---|---|---|---|
-| 1 | `mongo` | Persistencia: dataset crudo, catálogo limpio, auditoría, estado, cachés LLM | `mongo:8.0` oficial | `data_net` | Permanente |
+| 1 | `mongo` | Persistencia: dataset crudo, catálogo limpio, auditoría, estado, cachés LLM | `mongo:7.0.48` oficial | `data_net` | Permanente |
 | 2 | `rabbitmq` | Broker de comandos y eventos | `rabbitmq:4.1-management` oficial | `msg_net` | Permanente |
 | 3 | `ollama` | Inferencia LLM local | `ollama/ollama` oficial | `llm_net`, `egress_net` | Permanente |
 | 4 | `ollama-init` | Descarga el modelo solo si no está en el volumen | `ollama/ollama` oficial | `llm_net` | One-shot |
@@ -164,7 +164,7 @@ x-python-healthcheck: &python-healthcheck
 
 services:
   mongo:
-    image: mongo:8.0
+    image: mongo:7.0.48
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-root}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-dcicflix-root}
@@ -451,6 +451,7 @@ sequenceDiagram
 | RabbitMQ sin `hostname` fijo | En el warm start desaparecen colas y mensajes (el nodo cambia de nombre) | `hostname: rabbitmq` |
 | Se publica un evento antes de que exista la cola del consumidor | Evento perdido en el cold start | `declare_topology()` en `shared/messaging.py`, llamado por **todos** los servicios al arrancar (idempotente) |
 | nginx resuelve los upstreams al iniciar | `host not found in upstream` o IP vieja si el gateway se recrea | `depends_on` healthy + `resolver 127.0.0.11 valid=10s` con variable en `proxy_pass` |
+| `mongo:8.x` en un host con kernel Linux >= 6.19 (por ejemplo Ubuntu 26.04) | `mongod` aborta al iniciar con "known incompatibility" (SERVER-121912) y no levanta nada | Fijar `mongo:7.0.48` en compose y CI; subir a 8.x solo cuando MongoDB publique la corrección |
 | Imágenes `python:*-slim` sin `curl` | Healthcheck roto | Healthcheck con `python -c` (ver esqueleto) |
 | `$` en `docker-compose.yml` | Error de interpolación | Escapar como `$$` |
 | Archivo `docker-compose.override.yml` | Compose lo carga solo y los docentes ejecutarían otra cosa | Para desarrollo usar `docker-compose.dev.yml` con `-f` explícito |
@@ -909,9 +910,9 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 - [x] **M0** Inspeccionar `dataset/` y definir con C la estrategia de init de Mongo (D5). *(hecho por C: `dataset/` se monta de solo lectura y el script de la cátedra corre sobre una copia temporal)*
 - [x] **M0** Benchmark de modelos en Ollama sobre CPU: segundos por reseña y exactitud sobre 50 reseñas etiquetadas → elegir modelo (D3). *(`llama3.2:3b`, ver ADR 0001)*
 - [x] **M0** Borrador de esquemas limpios (`movie`, `review`, `audit_event`) en `shared/contracts`. *(revisado contra el crudo; `audit_runs` se agrega en M1 y la evidencia del LLM se tipa en M2)*
-- [x] **M1** Diagnóstico del crudo → lista definitiva de anomalías, incluidas las no enumeradas en el enunciado. *(§6.2: aparecieron M08, M09, R07 y R08 (usuarios fuera de `usr_0001`–`usr_2000`); por ahora el curator solo lo loguea, `audit_runs.diagnosis` llega con la publicación)*
+- [x] **M1** Diagnóstico del crudo → lista definitiva de anomalías, incluidas las no enumeradas en el enunciado. *(§6.2: aparecieron M08, M09, R07 y R08 (usuarios fuera de `usr_0001`–`usr_2000`); el conteo por regla queda en `audit_runs.diagnosis`, primer paso de cada corrida en `curation.py`)*
 - [x] **M1** Reglas M01–M09 y R01–R08 con tests unitarios. *(cada regla en su módulo con detector y tratamiento puros; el diagnóstico usa esos detectores. M06 solo detecta)*
-- [x] **M1** Escritura de `audit_runs` / `audit_events`, staging + rename, `system_state` y evento `catalog.cleaned`. *(`pipeline.py` compone las reglas en memoria y `publication.py` publica; `audit_events` también pasa por staging. Sobre el crudo quedan 19.141 películas y 60.206 reseñas, 0 `UNCLASSIFIED`. Pendiente para cuando suba `rules_version`: conservar las reseñas `source: user` al reemplazar `reviews`)*
+- [x] **M1** Escritura de `audit_runs` / `audit_events`, staging + rename, `system_state` y evento `catalog.cleaned`. *(`pipeline.py` compone las reglas en memoria y `publication.py` publica; `audit_events` también pasa por staging. Sobre el crudo quedan 19.141 películas y 60.206 reseñas, 0 `UNCLASSIFIED`. Una curación nueva conserva las reseñas `source: user` de `reviews`: se remapean por `merged_from`, reemplazan a la seed del mismo voto (D9) y, si la película ya no existe, se auditan como R03)*
 - [x] **M1** `shared/llm.py`: cliente, salida JSON validada, reintentos y caché (lo reutiliza B). *(`LlmClient.complete()` valida con Pydantic, reintenta 2 veces las respuestas inválidas y 3 los errores de red/5xx; la caché va por hash de tarea, modelo, `prompt_version` y mensajes. Las variables `LLM_*` entran al compose y la concurrencia se limita en el servicio que lo use: L01 en M2, assistant de B)*
 - [ ] **M2** L01 con few-shot, progreso y reanudación; calibración con métricas.
 - [ ] **M2** Router `audit` en el gateway + página `/audit` completa.

@@ -3,8 +3,14 @@ name = "ingest-worker"
 version = "0.1.0"
 requires-python = "==3.12.*"
 dependencies = [
+  "aio-pika==10.2.1",
   "dcicflix-shared",
+  "pydantic==2.14.2",
+  "pymongo==4.19.0",
 ]
+
+[dependency-groups]
+dev = ["pytest==9.2.0"]
 
 # La ruta relativa es la misma dentro del Dockerfile (/opt/services/app -> /opt/shared).
 [tool.uv.sources]
