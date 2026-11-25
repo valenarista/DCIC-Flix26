@@ -3,6 +3,7 @@ name = "gateway"
 version = "0.1.0"
 requires-python = "==3.12.*"
 dependencies = [
+  "aio-pika==10.2.1",
   "dcicflix-shared",
   "fastapi==0.162.0",
   "httpx==0.28.1",

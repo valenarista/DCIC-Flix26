@@ -29,8 +29,8 @@ class UserSummary(BaseModel):
 
 
 class InteractionRequest(BaseModel):
-    user_id: str
-    movie_id: str
+    user_id: str = Field(pattern=r"^usr_\d{4}$")
+    movie_id: str = Field(pattern=r"^[0-9a-f]{24}$")
     rating: int = Field(ge=1, le=5)
     text: str = Field(min_length=10, max_length=2000)
 

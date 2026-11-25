@@ -141,6 +141,7 @@ name = "gateway"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
+    { name = "aio-pika" },
     { name = "dcicflix-shared" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -156,6 +157,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
+    { name = "aio-pika", specifier = "==10.2.1" },
     { name = "dcicflix-shared", directory = "../../shared" },
     { name = "fastapi", specifier = "==0.162.0" },
     { name = "httpx", specifier = "==0.28.1" },

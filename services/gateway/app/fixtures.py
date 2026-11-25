@@ -6,8 +6,6 @@ from datetime import UTC, datetime
 
 from app.schemas import (
     AuditSummary,
-    InteractionAccepted,
-    InteractionStatus,
     LlmCalibration,
     MovieSummary,
     Page,
@@ -20,7 +18,6 @@ from dcicflix_shared.contracts.documents import AuditEvent, Imdb, Movie, Review
 
 NOW = datetime(2026, 11, 20, 18, 7, 31, tzinfo=UTC)
 MOVIE_ID = "573a1390f29313caabcd4135"
-INTERACTION_ID = "6f1c2a9e-0d1b-4c1f-9a77-3b2b5d8e9f10"
 
 MOVIE_SUMMARY = MovieSummary(
     id=MOVIE_ID,
@@ -75,9 +72,6 @@ MOVIES_PAGE = Page[MovieSummary](items=[MOVIE_SUMMARY], page=1, size=20, total=1
 REVIEWS_PAGE = Page[Review](items=[REVIEW], page=1, size=20, total=1)
 AUDIT_EVENTS_PAGE = Page[AuditEvent](items=[AUDIT_EVENT], page=1, size=20, total=1)
 USERS = [UserSummary(user_id="usr_0042", user_name="Leo Roberts", review_count=31)]
-
-INTERACTION_ACCEPTED = InteractionAccepted(interaction_id=INTERACTION_ID)
-INTERACTION_STATUS = InteractionStatus(interaction_id=INTERACTION_ID, status="persisted")
 
 AUDIT_SUMMARY = AuditSummary(
     run_id="cur-20261120-1800",
