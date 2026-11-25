@@ -71,9 +71,6 @@ jobs:
       mongo:
         image: mongo:8.0.34
         ports: ["27017:27017"]
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping: 1}).ok'"
-          --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       MONGO_TEST_URI: mongodb://localhost:27017
     defaults:
@@ -84,6 +81,10 @@ jobs:
       - uses: astral-sh/setup-uv@v10.3.3
         with:
           python-version: "3.12"
+      # Con un healthcheck en el servicio, el runner marca el contenedor unhealthy al
+      # instante y aborta; se espera acá a que el puerto acepte conexiones.
+      - name: Esperar a Mongo
+        run: timeout 60 bash -c 'until (echo > /dev/tcp/localhost/27017) 2>/dev/null; do sleep 1; done'
       - run: uv sync --frozen
       - run: uv run --no-sync --with deptry==0.25.1 deptry ${{ matrix.source }}
       - if: matrix.tests
