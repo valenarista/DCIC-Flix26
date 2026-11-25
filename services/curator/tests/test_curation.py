@@ -3,9 +3,11 @@ import json
 
 import pytest
 from tests.documents import NOW, movie, oid, review
+from tests.fake_llm import FakeLlm
 
 from app import curation
 from app.curation import announce, curate
+from app.imputation import Imputer
 from app.pipeline import RULES_VERSION
 from dcicflix_shared.state import STATE_ID
 
@@ -96,7 +98,7 @@ def test_curation_publishes_the_clean_catalog():
     db = FakeDatabase()
     raw = FakeDatabase(movies=[movie(1), movie(2, title="Heat ")], reviews=[review(oid(2))])
 
-    run_id, catalog = asyncio.run(curate(db, raw, NOW))
+    run_id, catalog = asyncio.run(curate(db, raw, NOW, Imputer(FakeLlm(), 1)))
 
     assert run_id == "cur-20261123-000000"
     published = {"system_state", "audit_runs", "movies", "reviews", "audit_events"}
@@ -120,6 +122,7 @@ def test_curation_publishes_the_clean_catalog():
         "diagnosis",
         "movies",
         "reviews",
+        "imputation",
         "validation",
         "publication",
     }
@@ -143,7 +146,7 @@ def test_new_curation_keeps_the_user_votes_of_the_previous_catalog():
     db = FakeDatabase(reviews=[seed, vote])
     raw = FakeDatabase(movies=[movie(1)], reviews=[review(oid(1))])
 
-    _, catalog = asyncio.run(curate(db, raw, NOW))
+    _, catalog = asyncio.run(curate(db, raw, NOW, Imputer(FakeLlm(), 1)))
 
     assert [r["source"] for r in db.reviews.documents] == ["seed", "user"]
     assert vote in db.reviews.documents
@@ -158,7 +161,7 @@ def test_failed_curation_keeps_the_previous_catalog():
     raw = FakeDatabase(movies=[movie(1)], reviews=[review(oid(1))])
 
     with pytest.raises(RuntimeError):
-        asyncio.run(curate(db, raw, NOW))
+        asyncio.run(curate(db, raw, NOW, Imputer(FakeLlm(), 1)))
 
     assert db.movies.documents == previous
     assert state(db)["curation"]["status"] == "failed"
@@ -177,7 +180,7 @@ def test_announce_publishes_catalog_cleaned(monkeypatch):
     monkeypatch.setattr(curation, "publish", fake_publish)
     db = FakeDatabase()
     raw = FakeDatabase(movies=[movie(1)], reviews=[review(oid(1))])
-    run_id, catalog = asyncio.run(curate(db, raw, NOW))
+    run_id, catalog = asyncio.run(curate(db, raw, NOW, Imputer(FakeLlm(), 1)))
 
     asyncio.run(announce(None, "curator", run_id, catalog))
 
@@ -188,3 +191,21 @@ def test_announce_publishes_catalog_cleaned(monkeypatch):
         "catalog_version": run_id,
         "counts": {"movies": 1, "reviews": 1},
     }
+
+
+def test_curation_imputes_missing_ratings_before_publishing():
+    unrated = review(oid(1), user_id="usr_0002", rating=None, comment="Loved every minute.")
+    db = FakeDatabase()
+    raw = FakeDatabase(movies=[movie(1)], reviews=[review(oid(1)), unrated])
+    llm = FakeLlm(default=5)
+
+    asyncio.run(curate(db, raw, NOW, Imputer(llm, 1)))
+
+    published = {r["_id"]: r for r in db.reviews.documents}[str(unrated["_id"])]
+    assert (published["rating"], published["rating_source"]) == (5, "llm")
+    assert [call["user"] for call in llm.calls] == ['Review: "Loved every minute."']
+    [audit_run] = db.audit_runs.documents
+    assert audit_run["corrections"]["L01"] == {"imputed": 1}
+    assert audit_run["imputation"]["stars"] == [0, 0, 0, 0, 1]
+    assert audit_run["postconditions"]["detectors"]["L01"] == 0
+    assert state(db)["curation"]["progress"] is None

@@ -1,14 +1,16 @@
 """Una corrida completa: lee el crudo, corre el pipeline, publica el catálogo y deja
 `system_state` y `audit_runs` al día (PLAN.md §6.1)."""
 
+import inspect
 import logging
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from uuid import uuid4
 
 from pymongo.asynchronous.database import AsyncDatabase
 
+from app.imputation import Imputer
 from app.pipeline import (
     RULES_VERSION,
     Audit,
@@ -24,7 +26,7 @@ from dcicflix_shared.contracts.documents import AuditRun
 from dcicflix_shared.contracts.messages import CatalogCleaned, Envelope
 from dcicflix_shared.logging import correlation_id_var
 from dcicflix_shared.messaging import EVENTS_EXCHANGE, publish
-from dcicflix_shared.state import update_state
+from dcicflix_shared.state import Progress, update_state
 
 logger = logging.getLogger(__name__)
 
@@ -39,12 +41,14 @@ class Run:
             started_at=now,
         )
 
-    async def step[T](self, name: str, work: Callable[[], T]) -> T:
+    async def step[T](self, name: str, work: Callable[[], T | Awaitable[T]]) -> T:
         """Las reglas son CPU pura y tardan segundos: corren en el loop sin problema,
-        porque el curator no atiende nada más mientras tanto."""
+        porque el curator no atiende nada más mientras tanto. L01 es la única asíncrona."""
         await update_state(self.db, "curation", step=name)
         started = time.monotonic()
         result = work()
+        if inspect.isawaitable(result):
+            result = await result
         self.record.durations[name] = round(time.monotonic() - started, 2)
         logger.info("step %s finished in %.1fs", name, self.record.durations[name])
         return result
@@ -61,7 +65,9 @@ class Run:
         await self.save()
 
 
-async def curate(db: AsyncDatabase, raw: AsyncDatabase, now: datetime) -> tuple[str, CleanCatalog]:
+async def curate(
+    db: AsyncDatabase, raw: AsyncDatabase, now: datetime, imputer: Imputer
+) -> tuple[str, CleanCatalog]:
     run = Run(db, now)
     run_id = run.record.run_id
     correlation_id_var.set(run_id)
@@ -86,6 +92,13 @@ async def curate(db: AsyncDatabase, raw: AsyncDatabase, now: datetime) -> tuple[
         )
         movies = await run.step("movies", lambda: clean_movies(raw_movies, audit))
         reviews = await run.step("reviews", lambda: clean_reviews(raw_reviews, movies, audit))
+
+        async def progress(done: int, total: int) -> None:
+            await update_state(db, "curation", progress=Progress(done=done, total=total))
+
+        reviews, run.record.imputation = await run.step(
+            "imputation", lambda: imputer.run(reviews, audit, progress)
+        )
         catalog = await run.step("validation", lambda: validate(movies, reviews, audit, now))
 
         await update_state(db, "curation", step="publication")
@@ -108,7 +121,14 @@ async def curate(db: AsyncDatabase, raw: AsyncDatabase, now: datetime) -> tuple[
 
     await run.finish("done")
     await update_state(db, "catalog", active="clean", version=run_id)
-    await update_state(db, "curation", status="done", step=None, finished_at=run.record.finished_at)
+    await update_state(
+        db,
+        "curation",
+        status="done",
+        step=None,
+        progress=None,
+        finished_at=run.record.finished_at,
+    )
     logger.info(
         "catalog published: %d movies, %d reviews, %d audit events",
         len(catalog.movies),

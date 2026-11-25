@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 Document = Mapping[str, Any]
-Action = Literal["updated", "deleted", "merged", "remapped", "flagged"]
+Action = Literal["updated", "deleted", "merged", "imputed", "remapped", "flagged"]
 
 
 @dataclass(frozen=True)

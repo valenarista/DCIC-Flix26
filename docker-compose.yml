@@ -55,6 +55,9 @@ services:
   ollama:
     image: ollama/ollama:0.40.13
     volumes: [ollama-models:/root/.ollama]
+    environment:
+      # Con 4 pedidos en paralelo Ollama solo ocupa ~4,4 GiB (ADR 0001).
+      OLLAMA_NUM_PARALLEL: ${LLM_CONCURRENCY:-2}
     networks: [llm_net, egress_net]
     healthcheck:
       test: ["CMD", "ollama", "list"]
@@ -80,10 +83,13 @@ services:
     environment:
       <<: *backend-env
       MONGO_URI: mongodb://curator:${MONGO_CURATOR_PASSWORD:-curator}@mongo:27017/?authSource=admin
+      LLM_MODEL: ${LLM_MODEL:-llama3.2:3b}
+      L01_CONCURRENCY: ${LLM_CONCURRENCY:-2}
     networks: [data_net, msg_net, llm_net]
     depends_on:
       mongo: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
+      ollama-init: { condition: service_completed_successfully }
     restart: on-failure   # job: exit 0 al terminar; si falla, reanuda
 
   ingest-worker:
