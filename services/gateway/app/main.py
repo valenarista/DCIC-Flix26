@@ -2,15 +2,21 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
+import httpx
 from fastapi import FastAPI
 
+from app.cache import TtlCache
 from app.config import Settings
 from app.errors import register_error_handlers
 from app.middleware import request_id_middleware
 from app.routers import assistant, audit, catalog, health, interactions, recommendations, status
+from app.status_hub import StatusHub
 from dcicflix_shared.logging import setup_logging
 from dcicflix_shared.messaging import connect_broker, declare_topology, open_channel
 from dcicflix_shared.mongo import connect_mongo
+
+# El recomendador responde desde memoria: si tarda más, para el estado es como si no estuviera.
+RECOMMENDER_PROBE_TIMEOUT = httpx.Timeout(1.0, connect=0.5)
 
 settings = Settings()
 setup_logging(settings.service_name, settings.log_level)
@@ -24,14 +30,23 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     channel = await open_channel(broker)
     await declare_topology(channel)
     app.state.db = mongo[settings.mongo_db]
+    app.state.raw_db = mongo[settings.raw_mongo_db]
     app.state.broker = broker
     app.state.channel = channel
-    logger.info("gateway started")
-    try:
-        yield
-    finally:
-        await broker.close()
-        await mongo.close()
+    app.state.cache = TtlCache()
+    async with httpx.AsyncClient(
+        base_url=settings.recommender_url, timeout=RECOMMENDER_PROBE_TIMEOUT
+    ) as recommender:
+        hub = StatusHub(app.state.db, recommender)
+        await hub.start(await open_channel(broker))
+        app.state.status_hub = hub
+        logger.info("gateway started")
+        try:
+            yield
+        finally:
+            await hub.stop()
+            await broker.close()
+            await mongo.close()
 
 
 app = FastAPI(

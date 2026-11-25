@@ -1,25 +1,36 @@
+import asyncio
+from collections.abc import AsyncIterator
+
 from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
-from pymongo.errors import PyMongoError
 
-from app import fixtures
-from app.errors import ApiError
 from app.sse import SSE_OPENAPI, sse_response
-from app.status import StatusResponse, build_status
-from dcicflix_shared.state import read_state
+from app.status import StatusResponse
+from app.status_hub import StatusHub
+
+# Los proxies cierran las conexiones que pasan callados mucho tiempo.
+HEARTBEAT_S = 15.0
 
 router = APIRouter(prefix="/api", tags=["status"])
 
 
+async def status_events(hub: StatusHub, heartbeat_s: float = HEARTBEAT_S) -> AsyncIterator[str]:
+    async with hub.subscribe() as updates:
+        while True:
+            try:
+                status = await asyncio.wait_for(updates.get(), heartbeat_s)
+            except TimeoutError:
+                yield ": heartbeat\n\n"
+                continue
+            yield f"event: status\ndata: {status.model_dump_json()}\n\n"
+
+
 @router.get("/status")
 async def get_status(request: Request) -> StatusResponse:
-    try:
-        state = await read_state(request.app.state.db)
-    except PyMongoError as exc:
-        raise ApiError(503, "STATE_UNAVAILABLE", "No se pudo leer el estado del sistema") from exc
-    return build_status(state)
+    hub: StatusHub = request.app.state.status_hub
+    return hub.current or await hub.refresh()
 
 
 @router.get("/status/stream", response_class=StreamingResponse, responses=SSE_OPENAPI)
-async def status_stream() -> StreamingResponse:
-    return sse_response(fixtures.STATUS_STREAM)
+async def status_stream(request: Request) -> StreamingResponse:
+    return sse_response(status_events(request.app.state.status_hub))

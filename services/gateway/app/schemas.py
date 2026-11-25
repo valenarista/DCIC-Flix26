@@ -1,9 +1,12 @@
 """Esquemas de la API pública (PLAN.md §5.1). El OpenAPI generado a partir de acá es el
 contrato con el frontend. Los de auditoría son borrador: A los ajusta en M2."""
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field
+
+from dcicflix_shared.contracts.documents import Review
 
 
 class Page[T](BaseModel):
@@ -20,6 +23,13 @@ class MovieSummary(BaseModel):
     genres: list[str]
     poster: str | None
     imdb_rating: float | None
+
+
+class ReviewItem(Review):
+    """El crudo trae fechas que ni el curator logra interpretar ("yesterday" sin `_id`
+    útil, texto libre): se muestra la reseña sin fecha en lugar de ocultarla."""
+
+    date: datetime | None
 
 
 class UserSummary(BaseModel):

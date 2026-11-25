@@ -1,7 +1,6 @@
 """Traducción de `system_state` a fase visible y feature flags (PLAN.md §4.3).
 
-El frontend solo lee estos flags: no conoce la lógica de fases. DEGRADED llega con el
-sondeo del recommender (M1); hoy no hay forma de producirlo."""
+El frontend solo lee estos flags: no conoce la lógica de fases."""
 
 from enum import StrEnum
 
@@ -14,6 +13,7 @@ class Phase(StrEnum):
     CURATING = "CURATING"
     INDEXING = "INDEXING"
     READY = "READY"
+    DEGRADED = "DEGRADED"
 
 
 class Features(BaseModel):
@@ -52,21 +52,28 @@ FEATURES_BY_PHASE = {
     Phase.READY: Features(
         browse=True, recommendations=True, interactions=True, translation=True, chat=True
     ),
+    # Sin recomendador el gateway responde con populares y los votos siguen yendo a la cola.
+    Phase.DEGRADED: Features(
+        browse=True, recommendations=True, interactions=True, translation=True, chat=True
+    ),
 }
 
 
-def derive_phase(state: SystemState) -> Phase:
+def derive_phase(state: SystemState, recommender_alive: bool = True) -> Phase:
     if state.curation.status != "done":
         return Phase.CURATING
     recommender = state.recommender
     if recommender.status == "ready" and recommender.catalog_version == state.catalog.version:
-        return Phase.READY
+        # El flag `ready` puede ser de una corrida anterior: manda lo que responde ahora.
+        return Phase.READY if recommender_alive else Phase.DEGRADED
     return Phase.INDEXING
 
 
 def build_message(phase: Phase, state: SystemState) -> str:
     if phase is Phase.READY:
         return "Sistema listo"
+    if phase is Phase.DEGRADED:
+        return "El recomendador no responde: se muestran las películas más populares"
     if phase is Phase.INDEXING:
         return "Entrenando el motor de recomendaciones"
     progress = state.curation.progress
@@ -75,8 +82,8 @@ def build_message(phase: Phase, state: SystemState) -> str:
     return "Curando el catálogo"
 
 
-def build_status(state: SystemState) -> StatusResponse:
-    phase = derive_phase(state)
+def build_status(state: SystemState, recommender_alive: bool = True) -> StatusResponse:
+    phase = derive_phase(state, recommender_alive)
     progress = state.curation.progress
     return StatusResponse(
         phase=phase,

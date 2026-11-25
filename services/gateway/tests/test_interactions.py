@@ -207,3 +207,32 @@ def test_unreadable_log_is_a_503():
 
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "STATE_UNAVAILABLE"
+
+
+@pytest.mark.parametrize("path", ["/api/translate", "/api/chat"])
+def test_assistant_features_are_blocked_while_curating(path):
+    client = _client(CURATING)
+    body = {"items": [], "target_lang": "es"} if path.endswith("translate") else {"message": "hola"}
+
+    response = client.post(path, json=body)
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "CATALOG_NOT_READY"
+
+
+def test_translation_opens_when_indexing_but_chat_waits_for_the_model():
+    translate = _client(INDEXING).post("/api/translate", json={"items": [], "target_lang": "es"})
+    chat = _client(INDEXING).post("/api/chat", json={"message": "hola"})
+
+    assert translate.status_code == 200
+    assert chat.status_code == 503
+
+
+def test_database_outage_is_a_503_with_retry_after():
+    client = _client(READY, state_broken=True)
+
+    response = client.get("/api/movies")
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "DATABASE_UNAVAILABLE"
+    assert response.headers["Retry-After"] == "10"

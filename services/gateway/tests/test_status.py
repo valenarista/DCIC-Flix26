@@ -55,6 +55,27 @@ def test_model_trained_on_older_catalog_is_still_indexing():
     assert derive_phase(state) is Phase.INDEXING
 
 
+def test_ready_state_with_a_dead_recommender_is_degraded_but_usable():
+    state = make_state(
+        curation={"status": "done"},
+        recommender={"status": "ready", "catalog_version": "cur-1"},
+        active="clean",
+        version="cur-1",
+    )
+
+    status = build_status(state, recommender_alive=False)
+
+    assert status.phase is Phase.DEGRADED
+    assert status.features.recommendations
+    assert status.features.interactions
+
+
+def test_a_dead_recommender_does_not_change_phases_before_ready():
+    state = make_state(curation={"status": "done"}, active="clean", version="cur-1")
+
+    assert derive_phase(state, recommender_alive=False) is Phase.INDEXING
+
+
 def test_everything_current_is_ready():
     state = make_state(
         curation={"status": "done"},
