@@ -475,7 +475,7 @@ Formato de error único: `{"error": {"code": "CATALOG_NOT_READY", "message": "..
 | GET | `/api/genres` | Géneros disponibles | Siempre |
 | GET | `/api/movies/{id}` | Ficha completa | Siempre |
 | GET | `/api/movies/{id}/reviews` | Reseñas paginadas | Siempre |
-| GET | `/api/users?q=` | Búsqueda de usuarios con cantidad de reseñas | Siempre |
+| GET | `/api/users?q=&limit=` | Búsqueda de usuarios con cantidad de reseñas (20 por defecto, máx. 100) | Siempre |
 | GET | `/api/users/{id}/reviews` | Historial del usuario | Siempre |
 | POST | `/api/interactions` | Voto + reseña. Responde `202 {interaction_id}` | `READY` |
 | GET | `/api/interactions/{id}` | `pending`, `persisted` o `rejected` | `READY` |

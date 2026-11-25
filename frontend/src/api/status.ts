@@ -1,4 +1,4 @@
-type Phase = "CURATING" | "INDEXING" | "READY";
+type Phase = "CURATING" | "INDEXING" | "READY" | "DEGRADED";
 
 export interface SystemStatus {
   phase: Phase;

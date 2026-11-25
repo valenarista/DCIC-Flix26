@@ -1,7 +1,12 @@
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from pymongo.errors import PyMongoError
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+logger = logging.getLogger(__name__)
 
 
 class ApiError(Exception):
@@ -28,6 +33,16 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(ApiError)
     async def handle_api_error(_: Request, exc: ApiError) -> JSONResponse:
         return error_response(exc.status_code, exc.code, exc.message, exc.headers)
+
+    @app.exception_handler(PyMongoError)
+    async def handle_database_error(_: Request, exc: PyMongoError) -> JSONResponse:
+        logger.error("database error: %s", type(exc).__name__)
+        return error_response(
+            503,
+            "DATABASE_UNAVAILABLE",
+            "La base de datos no está disponible, intentá de nuevo en unos segundos",
+            {"Retry-After": "10"},
+        )
 
     @app.exception_handler(RequestValidationError)
     async def handle_validation_error(_: Request, exc: RequestValidationError) -> JSONResponse:
