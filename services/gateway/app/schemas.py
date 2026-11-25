@@ -69,21 +69,6 @@ class RecommendationList(BaseModel):
     model_version: str | None = None
 
 
-class TranslateItem(BaseModel):
-    key: str
-    text: str
-
-
-class TranslateRequest(BaseModel):
-    items: list[TranslateItem]
-    target_lang: Literal["es", "pt", "fr", "it", "de"]
-
-
-class TranslateResponse(BaseModel):
-    target_lang: str
-    items: list[TranslateItem]
-
-
 class ChatTurn(BaseModel):
     role: Literal["user", "assistant"]
     content: str

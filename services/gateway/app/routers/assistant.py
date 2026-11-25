@@ -3,8 +3,9 @@ from fastapi.responses import StreamingResponse
 
 from app import fixtures
 from app.gating import require_feature
-from app.schemas import ChatRequest, TranslateRequest, TranslateResponse
+from app.schemas import ChatRequest
 from app.sse import SSE_OPENAPI, sse_response
+from dcicflix_shared.contracts.assistant import TranslateRequest, TranslateResponse
 
 router = APIRouter(prefix="/api", tags=["assistant"])
 
