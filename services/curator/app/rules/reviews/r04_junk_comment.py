@@ -2,7 +2,7 @@
 de R05 para que la resolución de duplicados prefiera el voto con texto (PLAN.md §6.1)."""
 
 from app.rules.base import Document, Fix
-from app.rules.reviews.r06_rating import is_valid
+from dcicflix_shared.normalize import is_valid_rating
 
 # Valores de relleno del dataset. Textos cortos con opinión ("ok", "good") no entran:
 # decidir si son spam es tarea del juez L02, no de una lista.
@@ -42,6 +42,6 @@ def detect(review: Document) -> bool:
 
 
 def fix(review: Document) -> Fix:
-    if is_valid(review.get("rating")):
+    if is_valid_rating(review.get("rating")):
         return Fix("updated", {"comment": None})
     return Fix("deleted", evidence={"reason": "no_rating"})

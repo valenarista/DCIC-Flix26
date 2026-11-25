@@ -1,14 +1,5 @@
-import re
-
 from app.rules.base import Document, Fix
-
-_SEPARATORS = re.compile(r"[,/|]")
-
-
-def split_genres(value: object) -> list[str]:
-    """El vocabulario del crudo ya es canónico: alcanza con separar y recortar."""
-    parts = _SEPARATORS.split(value) if isinstance(value, str) else value
-    return [genre.strip() for genre in parts if isinstance(genre, str) and genre.strip()]
+from dcicflix_shared.normalize import split_genres
 
 
 def detect(movie: Document) -> bool:

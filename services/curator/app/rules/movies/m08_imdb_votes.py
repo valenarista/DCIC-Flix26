@@ -1,11 +1,5 @@
-from app.rules.base import Document, Fix, is_int
-
-
-def parse_votes(value: object) -> int | None:
-    if is_int(value):
-        return value if value >= 0 else None
-    digits = value.replace(",", "").strip() if isinstance(value, str) else ""
-    return int(digits) if digits.isdigit() else None
+from app.rules.base import Document, Fix
+from dcicflix_shared.normalize import is_int, parse_votes
 
 
 def detect(movie: Document) -> bool:

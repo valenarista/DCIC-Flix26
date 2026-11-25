@@ -21,11 +21,3 @@ class Fix:
     action: Action
     changes: Mapping[str, Any] = field(default_factory=dict)
     evidence: Mapping[str, Any] | None = None
-
-
-def is_int(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
-
-
-def is_number(value: object) -> bool:
-    return isinstance(value, int | float) and not isinstance(value, bool)

@@ -1,10 +1,5 @@
-import unicodedata
-
 from app.rules.base import Document, Fix
-
-
-def normalize_title(title: str) -> str:
-    return " ".join(unicodedata.normalize("NFC", title).split())
+from dcicflix_shared.normalize import normalize_title
 
 
 def detect(movie: Document) -> bool:
