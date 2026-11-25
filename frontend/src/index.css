@@ -12,6 +12,10 @@
   --color-tungsten: #f2a93b;
   --color-signal: #4fd1b0;
   --color-alert: #f26b5b;
+  /* Series de los gráficos de /audit. No se reusa el tungsteno, que significa "interactivo";
+     el par está validado contra `panel` en banda de luminosidad y separación para daltonismo. */
+  --color-series-1: #3987e5;
+  --color-series-2: #d95926;
   --font-sans: "Archivo Variable", system-ui, sans-serif;
 }
 
