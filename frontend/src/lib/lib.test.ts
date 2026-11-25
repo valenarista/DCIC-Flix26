@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { queryString } from "../api/http";
-import type { SystemStatus } from "../api/types";
+import type { AuditRun, SystemStatus } from "../api/types";
+import { formatPercent, formatSeconds, ruleRows, runSeconds } from "./audit";
 import { initialStatusState, statusReducer } from "../state/statusReducer";
 import { formatDate, formatRuntime } from "./format";
 import { pollInterval, rejectionMessage, TEXT_MAX, voteProblem } from "./vote";
@@ -141,5 +142,49 @@ describe("voto", () => {
     expect(rejectionMessage("UNKNOWN_MOVIE")).toMatch(/catálogo/);
     expect(rejectionMessage("UNKNOWN_USER")).toMatch(/usuario/);
     expect(rejectionMessage(null)).toBe("No pudimos publicar tu reseña.");
+  });
+});
+
+describe("auditoría", () => {
+  const run: AuditRun = {
+    run_id: "cur-20261120-180000",
+    rules_version: 2,
+    status: "done",
+    started_at: "2026-11-20T18:00:00Z",
+    finished_at: "2026-11-20T18:25:30Z",
+    durations: {},
+    diagnosis: { R07: 25, M01: 417, L01: 928, UNCLASSIFIED: 0 },
+    corrections: { M01: { updated: 417 }, R07: { flagged: 25 }, L01: { imputed: 920, flagged: 8 } },
+    postconditions: {
+      detectors: { M01: 0, R07: 25, L01: 8 },
+      movies: 2,
+      reviews: 3,
+      unclassified: 0,
+      orphan_reviews: 0,
+      duplicate_votes: 0,
+    },
+    imputation: null,
+    calibration: null,
+    error: null,
+  };
+
+  it("ordena las reglas de películas, reseñas, LLM y sin clasificar", () => {
+    expect(ruleRows(run).map((row) => row.rule)).toEqual(["M01", "R07", "L01", "UNCLASSIFIED"]);
+  });
+
+  it("separa las corregidas de las marcadas y toma el después de los detectores", () => {
+    const l01 = ruleRows(run).find((row) => row.rule === "L01")!;
+    expect([l01.before, l01.fixed, l01.flagged, l01.after]).toEqual([928, 920, 8, 8]);
+    const r07 = ruleRows(run).find((row) => row.rule === "R07")!;
+    expect([r07.fixed, r07.flagged, r07.entity]).toEqual([0, 25, "review"]);
+  });
+
+  it("formatea duraciones y porcentajes", () => {
+    expect(runSeconds(run)).toBe(1530);
+    expect(formatSeconds(1530)).toBe("25 min 30 s");
+    expect(formatSeconds(1.5)).toBe("1,5 s");
+    expect(runSeconds({ ...run, finished_at: null })).toBeNull();
+    expect(formatPercent(0.857)).toBe("86 %");
+    expect(formatPercent(null)).toBe("—");
   });
 });

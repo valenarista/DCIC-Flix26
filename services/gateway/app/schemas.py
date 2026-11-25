@@ -1,5 +1,5 @@
 """Esquemas de la API pública (PLAN.md §5.1). El OpenAPI generado a partir de acá es el
-contrato con el frontend. Los de auditoría son borrador: A los ajusta en M2."""
+contrato con el frontend."""
 
 from datetime import datetime
 from typing import Literal
@@ -67,32 +67,6 @@ class RecommendationList(BaseModel):
     items: list[Recommendation]
     fallback: bool
     model_version: str | None = None
-
-
-class RuleCount(BaseModel):
-    rule: str
-    description: str
-    detected: int
-    fixed: int
-
-
-class LlmCalibration(BaseModel):
-    imputed: int
-    stars_distribution: dict[str, int]
-    exact_accuracy: float
-    within_one_accuracy: float
-    mae: float
-    confusion_matrix: list[list[int]]
-
-
-class AuditSummary(BaseModel):
-    run_id: str
-    rules_version: int
-    llm_model: str
-    duration_seconds: float
-    rules: list[RuleCount]
-    postconditions: dict[str, int]
-    llm: LlmCalibration
 
 
 class TranslateItem(BaseModel):
