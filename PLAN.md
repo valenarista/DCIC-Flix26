@@ -75,7 +75,7 @@ Todas las imágenes de Docker Hub van con **versión fijada** (nada de `latest` 
 
 | # | Servicio | Responsabilidad | Tecnología | Redes | Ciclo de vida |
 |---|---|---|---|---|---|
-| 1 | `mongo` | Persistencia: dataset crudo, catálogo limpio, auditoría, estado, cachés LLM | `mongo:8.0` oficial | `data_net` | Permanente |
+| 1 | `mongo` | Persistencia: dataset crudo, catálogo limpio, auditoría, estado, cachés LLM | `mongo:7.0.48` oficial | `data_net` | Permanente |
 | 2 | `rabbitmq` | Broker de comandos y eventos | `rabbitmq:4.1-management` oficial | `msg_net` | Permanente |
 | 3 | `ollama` | Inferencia LLM local | `ollama/ollama` oficial | `llm_net`, `egress_net` | Permanente |
 | 4 | `ollama-init` | Descarga el modelo solo si no está en el volumen | `ollama/ollama` oficial | `llm_net` | One-shot |
@@ -164,7 +164,7 @@ x-python-healthcheck: &python-healthcheck
 
 services:
   mongo:
-    image: mongo:8.0
+    image: mongo:7.0.48
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-root}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-dcicflix-root}
@@ -451,6 +451,7 @@ sequenceDiagram
 | RabbitMQ sin `hostname` fijo | En el warm start desaparecen colas y mensajes (el nodo cambia de nombre) | `hostname: rabbitmq` |
 | Se publica un evento antes de que exista la cola del consumidor | Evento perdido en el cold start | `declare_topology()` en `shared/messaging.py`, llamado por **todos** los servicios al arrancar (idempotente) |
 | nginx resuelve los upstreams al iniciar | `host not found in upstream` o IP vieja si el gateway se recrea | `depends_on` healthy + `resolver 127.0.0.11 valid=10s` con variable en `proxy_pass` |
+| `mongo:8.x` en un host con kernel Linux >= 6.19 (por ejemplo Ubuntu 26.04) | `mongod` aborta al iniciar con "known incompatibility" (SERVER-121912) y no levanta nada | Fijar `mongo:7.0.48` en compose y CI; subir a 8.x solo cuando MongoDB publique la corrección |
 | Imágenes `python:*-slim` sin `curl` | Healthcheck roto | Healthcheck con `python -c` (ver esqueleto) |
 | `$` en `docker-compose.yml` | Error de interpolación | Escapar como `$$` |
 | Archivo `docker-compose.override.yml` | Compose lo carga solo y los docentes ejecutarían otra cosa | Para desarrollo usar `docker-compose.dev.yml` con `-f` explícito |
