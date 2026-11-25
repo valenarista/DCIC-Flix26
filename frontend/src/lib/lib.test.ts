@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { queryString } from "../api/http";
+import type { SystemStatus } from "../api/types";
+import { initialStatusState, statusReducer } from "../state/statusReducer";
+import { pageWindow } from "./pageWindow";
+import { posterHue } from "./posterHue";
+
+function status(phase: SystemStatus["phase"]): SystemStatus {
+  return {
+    phase,
+    message: "",
+    curation: { status: "done", step: null, progress: null },
+    recommender: { status: "ready" },
+    features: {
+      browse: true,
+      recommendations: true,
+      interactions: true,
+      translation: true,
+      chat: true,
+    },
+  };
+}
+
+describe("pageWindow", () => {
+  it("muestra todo cuando son pocas páginas", () => {
+    expect(pageWindow(2, 3)).toEqual([1, 2, 3]);
+  });
+
+  it("deja huecos entre la primera, la actual y la última", () => {
+    expect(pageWindow(10, 50)).toEqual([1, "gap", 9, 10, 11, "gap", 50]);
+  });
+
+  it("no deja hueco si la actual está pegada a un extremo", () => {
+    expect(pageWindow(1, 50)).toEqual([1, 2, "gap", 50]);
+    expect(pageWindow(50, 50)).toEqual([1, "gap", 49, 50]);
+    expect(pageWindow(3, 5)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  it("con una sola página muestra solo esa", () => {
+    expect(pageWindow(1, 1)).toEqual([1]);
+  });
+});
+
+describe("posterHue", () => {
+  it("es estable y está en el rango de un tono", () => {
+    expect(posterHue("Heat")).toBe(posterHue("Heat"));
+    expect(posterHue("Alien")).not.toBe(posterHue("Heat"));
+    for (const title of ["", "Heat", "Amélie", "東京物語"]) {
+      expect(posterHue(title)).toBeGreaterThanOrEqual(0);
+      expect(posterHue(title)).toBeLessThan(360);
+    }
+  });
+});
+
+describe("queryString", () => {
+  it("omite los valores vacíos y codifica el resto", () => {
+    expect(queryString({ q: "the matrix", genre: "", page: 2, sort: undefined })).toBe(
+      "?q=the+matrix&page=2",
+    );
+    expect(queryString({ q: "" })).toBe("");
+  });
+});
+
+describe("statusReducer", () => {
+  const first = statusReducer(initialStatusState, {
+    type: "status",
+    status: status("CURATING"),
+    at: 1,
+  });
+
+  it("la primera lectura no cuenta como desbloqueo, aunque ya esté READY", () => {
+    const state = statusReducer(initialStatusState, {
+      type: "status",
+      status: status("READY"),
+      at: 1,
+    });
+    expect(state.unlockedAt).toBeNull();
+  });
+
+  it("pasar de otra fase a READY marca el desbloqueo", () => {
+    const state = statusReducer(first, { type: "status", status: status("READY"), at: 99 });
+    expect(state.unlockedAt).toBe(99);
+  });
+
+  it("volver a recibir READY no reinicia el desbloqueo", () => {
+    const ready = statusReducer(first, { type: "status", status: status("READY"), at: 99 });
+    expect(
+      statusReducer(ready, { type: "status", status: status("READY"), at: 200 }).unlockedAt,
+    ).toBe(99);
+  });
+
+  it("un estado nuevo borra la marca de inalcanzable", () => {
+    const lost = statusReducer(initialStatusState, { type: "unreachable" });
+    expect(lost.unreachable).toBe(true);
+    expect(
+      statusReducer(lost, { type: "status", status: status("CURATING"), at: 1 }).unreachable,
+    ).toBe(false);
+  });
+});
