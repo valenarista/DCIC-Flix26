@@ -64,6 +64,8 @@ def parse_runtime(value: object) -> int | None:
 def split_genres(value: object) -> list[str]:
     """El vocabulario del crudo ya es canónico: alcanza con separar y recortar."""
     parts = _GENRE_SEPARATORS.split(value) if isinstance(value, str) else value
+    if not isinstance(parts, list):
+        return []
     return [genre.strip() for genre in parts if isinstance(genre, str) and genre.strip()]
 
 

@@ -59,6 +59,8 @@ def test_parse_runtime(value, expected):
         ("Action, Drama", ["Action", "Drama"]),
         ("Action/Drama|Short", ["Action", "Drama", "Short"]),
         ([" Action ", ""], ["Action"]),
+        (None, []),
+        (42, []),
     ],
 )
 def test_split_genres(value, expected):
