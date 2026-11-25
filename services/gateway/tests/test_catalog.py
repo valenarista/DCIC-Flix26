@@ -275,6 +275,29 @@ async def test_clean_reviews_are_paginated_newest_first(clean_api):
     assert (review["source"], review["rating_source"]) == ("seed", "original")
 
 
+async def test_movie_reviews_can_be_filtered_by_user(api, mongo):
+    await set_state(mongo, STATE_CLEAN)
+    path = f"/api/movies/{CLEAN_ONLY}/reviews"
+
+    mine = (await api.get(f"{path}?user_id=usr_0042")).json()
+    nobody = (await api.get(f"{path}?user_id=usr_9999")).json()
+
+    assert mine["total"] == 5
+    assert (nobody["total"], nobody["items"]) == (0, [])
+
+
+async def test_merged_duplicate_resolves_to_the_canonical_movie(api, mongo):
+    await set_state(mongo, STATE_CLEAN)
+    merged = "573a1390f29313caabcd00aa"
+    await mongo.movies.update_one({"_id": CLEAN_ONLY}, {"$set": {"merged_from": [merged]}})
+
+    response = await api.get(f"/api/movies/{merged}")
+
+    assert response.status_code == 200
+    assert response.json()["id"] == CLEAN_ONLY
+    assert (await api.get("/api/movies/573a1390f29313caabcd00bb")).status_code == 404
+
+
 async def test_catalog_switches_when_the_state_changes(api, mongo):
     await set_state(mongo, STATE_RAW)
     assert (await api.get("/api/movies")).json()["total"] == 3

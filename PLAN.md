@@ -474,8 +474,8 @@ Formato de error único: `{"error": {"code": "CATALOG_NOT_READY", "message": "..
 | GET | `/api/status/stream` | SSE con cambios de fase y progreso | Siempre |
 | GET | `/api/movies` | Listado paginado: `q`, `genre`, `year_from`, `year_to`, `sort`, `page`, `size` | Siempre |
 | GET | `/api/genres` | Géneros disponibles | Siempre |
-| GET | `/api/movies/{id}` | Ficha completa | Siempre |
-| GET | `/api/movies/{id}/reviews` | Reseñas paginadas | Siempre |
+| GET | `/api/movies/{id}` | Ficha completa; el id de un duplicado fusionado devuelve la película canónica | Siempre |
+| GET | `/api/movies/{id}/reviews?user_id=` | Reseñas paginadas; con `user_id`, solo la de ese usuario | Siempre |
 | GET | `/api/users?q=&limit=` | Búsqueda de usuarios con cantidad de reseñas (20 por defecto, máx. 100) | Siempre |
 | GET | `/api/users/{id}/reviews` | Historial del usuario | Siempre |
 | POST | `/api/interactions` | Voto + reseña. Responde `202 {interaction_id}` | `READY` |
@@ -878,7 +878,7 @@ El paquete `shared/` entra a cada imagen con `build.additional_contexts` de Comp
 
 **Plantilla de servicio Python** (idéntica en los cinco): `app/main.py`, `app/config.py` (hereda de `shared`), `app/routers/` o `app/handlers/`, `tests/`; Dockerfile multi-stage con `uv`, usuario no-root, `.dockerignore`; endpoints `/health` y `/ready`. En M0 la carpeta `tests/` solo existe donde ya hay lógica (`shared` y `gateway`): cada servicio la crea con su primera prueba. El `/ready` del assistant solo chequea Mongo hasta que use el LLM.
 
-**CI (GitHub Actions):** `ruff check`, `ruff format --check`, `pytest` por servicio, ESLint + `tsc`, `deptry` y `knip`, y `docker compose build`.
+**CI (GitHub Actions):** `ruff check`, `ruff format --check`, `pytest` por servicio, ESLint + `tsc`, `vitest`, `deptry` y `knip`, y `docker compose build`.
 
 **Reuniones:** martes (revisión de hito, 45 min) y viernes (sincronización corta, 20 min). El resto, asincrónico por el canal del grupo.
 

@@ -1,1 +1,78 @@
 @import "tailwindcss";
+@import "@fontsource-variable/archivo/wdth.css";
+
+/* Sala de proyección: la tinta es la penumbra y los pósters son lo único con color. El
+   tungsteno (la lámpara del proyector) marca solo lo interactivo; la señal, solo "listo". */
+@theme {
+  --color-ink: #0f1319;
+  --color-panel: #171c25;
+  --color-edge: #2b3340;
+  --color-bone: #eae5d9;
+  --color-fog: #98a2b3;
+  --color-tungsten: #f2a93b;
+  --color-signal: #4fd1b0;
+  --color-alert: #f26b5b;
+  --font-sans: "Archivo Variable", system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    background: var(--color-ink);
+    color: var(--color-bone);
+    font-family: var(--font-sans);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-tungsten);
+    outline-offset: 2px;
+  }
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-edge) transparent;
+  }
+  ::selection {
+    background: var(--color-tungsten);
+    color: var(--color-ink);
+  }
+  progress {
+    appearance: none;
+    height: 0.375rem;
+    width: 100%;
+    overflow: hidden;
+    border-radius: 9999px;
+    background: var(--color-edge);
+  }
+  progress::-webkit-progress-bar {
+    background: var(--color-edge);
+  }
+  progress::-webkit-progress-value {
+    background: var(--color-tungsten);
+  }
+  progress::-moz-progress-bar {
+    background: var(--color-tungsten);
+  }
+}
+
+/* Títulos como los créditos de un afiche: condensados y pesados. */
+@utility display {
+  font-stretch: 68%;
+  font-weight: 800;
+  letter-spacing: 0.005em;
+  line-height: 1.02;
+}
+
+/* Aviso de que el sistema quedó listo: se retira solo, sin temporizadores en JS. Con
+   movimiento reducido la duración baja a casi cero y igual desaparece a los 7 s. */
+@keyframes retire {
+  to {
+    opacity: 0;
+    visibility: hidden;
+    max-height: 0;
+    padding-block: 0;
+  }
+}
+@utility retires {
+  animation: retire 0.4s ease 7s forwards;
+  @media (prefers-reduced-motion: reduce) {
+    animation-duration: 0.01ms;
+  }
+}

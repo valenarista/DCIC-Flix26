@@ -70,9 +70,14 @@ async def get_movie(movie_id: str, catalog: Catalog) -> Movie:
 
 @router.get("/movies/{movie_id}/reviews")
 async def list_movie_reviews(
-    movie_id: str, catalog: Catalog, page: PageNumber = 1, size: PageSize = 20
+    movie_id: str,
+    catalog: Catalog,
+    page: PageNumber = 1,
+    size: PageSize = 20,
+    user_id: str | None = None,
 ) -> Page[ReviewItem]:
-    reviews = await catalog.movie_reviews(movie_id, page, size)
+    """Con `user_id` devuelve solo la reseña de ese usuario, para precargar el formulario."""
+    reviews = await catalog.movie_reviews(movie_id, page, size, user_id)
     if reviews is None:
         raise movie_not_found()
     return reviews
