@@ -16,6 +16,7 @@ from app.pipeline import (
     clean_movies,
     clean_reviews,
     diagnose,
+    keep_user_reviews,
     validate,
 )
 from app.publication import publish_collections
@@ -86,11 +87,15 @@ async def curate(db: AsyncDatabase, raw: AsyncDatabase, now: datetime) -> tuple[
         movies = await run.step("movies", lambda: clean_movies(raw_movies, audit))
         reviews = await run.step("reviews", lambda: clean_reviews(raw_reviews, movies, audit))
         catalog = await run.step("validation", lambda: validate(movies, reviews, audit, now))
-        run.record.corrections = {rule: dict(counts) for rule, counts in audit.corrections.items()}
-        run.record.postconditions = catalog.postconditions
 
         await update_state(db, "curation", step="publication")
         started = time.monotonic()
+        # Se leen recién acá para achicar la ventana en la que el ingest-worker todavía
+        # escribe votos de la cola sobre el `reviews` que el rename va a reemplazar.
+        user_reviews = await db.reviews.find({"source": "user"}).to_list()
+        catalog = keep_user_reviews(catalog, user_reviews, audit)
+        run.record.corrections = {rule: dict(counts) for rule, counts in audit.corrections.items()}
+        run.record.postconditions = catalog.postconditions
         await publish_collections(
             db, {"movies": catalog.movies, "reviews": catalog.reviews, "audit_events": audit.events}
         )

@@ -24,8 +24,10 @@ class FakeCollection:
         self.documents = []
         self.indexes = []
 
-    def find(self):
-        return FakeCursor(self.documents)
+    def find(self, query=None):
+        query = query or {}
+        matches = [d for d in self.documents if all(d.get(k) == v for k, v in query.items())]
+        return FakeCursor(matches)
 
     async def drop(self):
         self.db.collections.pop(self.name, None)
@@ -122,6 +124,32 @@ def test_curation_publishes_the_clean_catalog():
         "publication",
     }
     assert catalog.postconditions.movies == 1
+
+
+def test_new_curation_keeps_the_user_votes_of_the_previous_catalog():
+    vote = {
+        "_id": str(oid(900)),
+        "user_id": "usr_0002",
+        "user_name": "Ana Paz",
+        "movie_id": str(oid(1)),
+        "rating": 5,
+        "rating_source": "user",
+        "text": None,
+        "date": NOW,
+        "source": "user",
+        "interaction_id": "int-1",
+    }
+    seed = {"_id": str(oid(800)), "source": "seed"}
+    db = FakeDatabase(reviews=[seed, vote])
+    raw = FakeDatabase(movies=[movie(1)], reviews=[review(oid(1))])
+
+    _, catalog = asyncio.run(curate(db, raw, NOW))
+
+    assert [r["source"] for r in db.reviews.documents] == ["seed", "user"]
+    assert vote in db.reviews.documents
+    assert seed not in db.reviews.documents
+    [audit_run] = db.audit_runs.documents
+    assert audit_run["postconditions"]["reviews"] == catalog.postconditions.reviews == 2
 
 
 def test_failed_curation_keeps_the_previous_catalog():

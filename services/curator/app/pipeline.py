@@ -268,6 +268,47 @@ def validate(movies: list[dict], reviews: list[dict], audit: Audit, now: datetim
     return CleanCatalog(movie_docs, review_docs, postconditions)
 
 
+def to_user_review(review: Document) -> dict:
+    clean = Review.model_validate(dict(review))
+    return {"_id": clean.id, **clean.model_dump(exclude={"id"})}
+
+
+def keep_user_reviews(
+    catalog: CleanCatalog, user_reviews: Iterable[Document], audit: Audit
+) -> CleanCatalog:
+    """Los votos `source: user` no están en el crudo: sin esto, una curación nueva (al
+    subir `RULES_VERSION`) los borraría con el rename de `reviews`. Ya vienen en forma
+    limpia, así que no pasan por las reglas; solo se reubican sobre el catálogo nuevo."""
+    canonical = {}
+    for movie in catalog.movies:
+        canonical[movie["_id"]] = movie["_id"]
+        canonical.update(dict.fromkeys(movie["merged_from"], movie["_id"]))
+
+    placed = []
+    for review in user_reviews:
+        movie_id = canonical.get(review["movie_id"])
+        if movie_id is None:
+            fix = r03_orphan.fix(review)
+            audit.record("R03", "review", review, fix, before={"movie_id": review["movie_id"]})
+            continue
+        if movie_id != review["movie_id"]:
+            review = audit.apply("R02", "review", review, Fix("remapped", {"movie_id": movie_id}))
+        placed.append(review)
+
+    # El voto del usuario reemplaza a la reseña seed de la misma película (D9).
+    by_vote = {(review["user_id"], review["movie_id"]): review for review in catalog.reviews}
+    for review in _convert(placed, to_user_review, "review", audit):
+        by_vote[review["user_id"], review["movie_id"]] = review
+    reviews = list(by_vote.values())
+    postconditions = catalog.postconditions.model_copy(
+        update={
+            "reviews": len(reviews),
+            "unclassified": sum(audit.corrections.get("UNCLASSIFIED", Counter()).values()),
+        }
+    )
+    return CleanCatalog(catalog.movies, reviews, postconditions)
+
+
 def diagnose(movies: list[Document], reviews: list[Document], now: datetime) -> dict[str, int]:
     """Paso 1: el "antes" de `audit_runs`."""
     diagnosis = Diagnosis(movies, now)
