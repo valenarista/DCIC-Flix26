@@ -8,6 +8,7 @@ import { QueryError } from "../components/QueryError";
 import { Skeleton } from "../components/Skeleton";
 import { SimilarSection } from "../features/recommendations/SimilarSection";
 import { ReviewsSection } from "../features/reviews/ReviewsSection";
+import { VoteSection } from "../features/vote/VoteSection";
 import { formatDate, formatRuntime } from "../lib/format";
 
 // A partir de este largo la sinopsis se recorta para no empujar el resto fuera de la vista.
@@ -45,6 +46,7 @@ export function MoviePage() {
         <Details key={movie.id} movie={movie} />
       </div>
       <SimilarSection movieId={movie.id} />
+      <VoteSection movieId={movie.id} />
       <ReviewsSection movieId={movie.id} />
     </article>
   );

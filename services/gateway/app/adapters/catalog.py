@@ -176,12 +176,15 @@ class CatalogReader:
             doc = await self._movies.find_one({"merged_from": key})
         return to_movie(doc) if doc else None
 
-    async def movie_reviews(self, movie_id: str, page: int, size: int) -> Page[ReviewItem] | None:
+    async def movie_reviews(
+        self, movie_id: str, page: int, size: int, user_id: str | None = None
+    ) -> Page[ReviewItem] | None:
         """None si la película no existe; sin reseñas, una página vacía."""
         key = self._movie_id(movie_id)
         if key is None or not await self._movies.find_one({"_id": key}, {"_id": 1}):
             return None
-        return await self._review_page({"movie_id": key}, page, size)
+        query = {"movie_id": key} | ({"user_id": user_id} if user_id else {})
+        return await self._review_page(query, page, size)
 
     async def user_reviews(self, user_id: str, page: int, size: int) -> Page[ReviewItem]:
         return await self._review_page({"user_id": user_id}, page, size)

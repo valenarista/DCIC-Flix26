@@ -7,7 +7,7 @@ export function Stars({ rating }: { rating: number }) {
         <span
           key={star}
           aria-hidden="true"
-          className={star <= rating ? "text-tungsten" : "text-edge"}
+          className={star <= rating ? "text-tungsten" : "text-fog/50"}
         >
           ★
         </span>

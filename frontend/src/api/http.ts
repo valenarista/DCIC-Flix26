@@ -20,9 +20,21 @@ export function queryString(params: Record<string, Param>): string {
   return text ? `?${text}` : "";
 }
 
+export function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  return request(path, { signal, headers: { Accept: "application/json" } });
+}
+
+export function postJson<T>(path: string, body: unknown): Promise<T> {
+  return request(path, {
+    method: "POST",
+    headers: { Accept: "application/json", "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
 /** Errores del gateway: `{"error": {"code": "...", "message": "..."}}`. */
-export async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(path, { signal, headers: { Accept: "application/json" } });
+async function request<T>(path: string, init: RequestInit): Promise<T> {
+  const response = await fetch(path, init);
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     throw new ApiError(

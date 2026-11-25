@@ -82,3 +82,9 @@ export interface RecommendationList {
   fallback: boolean;
   model_version: string | null;
 }
+
+export interface InteractionStatus {
+  interaction_id: string;
+  status: "pending" | "persisted" | "rejected";
+  reason: string | null;
+}
