@@ -7,9 +7,11 @@ import { QueryError } from "../../components/QueryError";
 import { Skeleton } from "../../components/Skeleton";
 import { Stars } from "../../components/Stars";
 import { formatDate } from "../../lib/format";
+import type { TargetLang } from "../../lib/translate";
+import { TranslationNote, useTranslatedText } from "../translate/translation";
 
 /** Reseñas históricas de la comunidad: se pueden leer en cualquier fase. */
-export function ReviewsSection({ movieId }: { movieId: string }) {
+export function ReviewsSection({ movieId, lang }: { movieId: string; lang: TargetLang | null }) {
   const [params, setParams] = useSearchParams();
   const page = Math.max(1, Number(params.get("reviews")) || 1);
   const { data, error, isPending, isPlaceholderData, refetch } = useMovieReviews(movieId, page);
@@ -44,7 +46,7 @@ export function ReviewsSection({ movieId }: { movieId: string }) {
         ) : (
           <ul className={`divide-y divide-edge ${isPlaceholderData ? "opacity-60" : ""}`}>
             {data.items.map((review) => (
-              <ReviewItem key={review.id} review={review} />
+              <ReviewItem key={review.id} review={review} lang={lang} />
             ))}
           </ul>
         )}
@@ -59,9 +61,12 @@ export function ReviewsSection({ movieId }: { movieId: string }) {
   );
 }
 
-function ReviewItem({ review }: { review: Review }) {
+function ReviewItem({ review, lang }: { review: Review; lang: TargetLang | null }) {
+  const translation = useTranslatedText(review.text, lang);
+  const { text, state } = translation;
+
   return (
-    <li className="py-5">
+    <li className="py-5" aria-busy={state === "pending"}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <h3 className="font-semibold">{review.user_name}</h3>
         {review.rating === null ? (
@@ -73,9 +78,13 @@ function ReviewItem({ review }: { review: Review }) {
         {review.source === "user" && <Badge tone="ok">Nueva</Badge>}
         <span className="ml-auto text-sm text-fog">{formatDate(review.date)}</span>
       </div>
-      <p className={`mt-2 max-w-prose leading-relaxed ${review.text ? "" : "italic text-fog"}`}>
-        {review.text || "Sin comentario."}
+      <p
+        lang={state === "translated" ? (lang ?? undefined) : undefined}
+        className={`mt-2 max-w-prose leading-relaxed ${text ? "" : "italic text-fog"} ${state === "pending" ? "opacity-60" : ""}`}
+      >
+        {text || "Sin comentario."}
       </p>
+      <TranslationNote translation={translation} />
     </li>
   );
 }

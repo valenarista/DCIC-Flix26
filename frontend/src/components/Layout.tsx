@@ -1,4 +1,5 @@
 import { Link, Outlet } from "react-router";
+import { LanguageSelect } from "./LanguageSelect";
 import { SearchBox } from "./SearchBox";
 import { StatusBanner } from "./StatusBanner";
 import { UserSelect } from "./UserSelect";
@@ -18,6 +19,7 @@ export function Layout() {
             DCIC-Flix26
           </Link>
           <SearchBox />
+          <LanguageSelect />
           <UserSelect />
         </div>
       </header>

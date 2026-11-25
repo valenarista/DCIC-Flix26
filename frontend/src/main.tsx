@@ -8,6 +8,7 @@ import { AuditPage } from "./pages/AuditPage";
 import { HomePage } from "./pages/HomePage";
 import { MoviePage } from "./pages/MoviePage";
 import { NotFoundPage } from "./pages/NotFoundPage";
+import { LanguageProvider } from "./state/language";
 import { StatusProvider } from "./state/status";
 import { UserProvider } from "./state/user";
 
@@ -20,17 +21,19 @@ createRoot(document.getElementById("root")!).render(
     <QueryClientProvider client={queryClient}>
       <StatusProvider>
         <UserProvider>
-          <BrowserRouter>
-            <Routes>
-              <Route element={<Layout />}>
-                <Route index element={<HomePage />} />
-                <Route path="movies/:movieId" element={<MoviePage />} />
-                {/* Ruta oculta: sin enlace en la navegación, se abre por URL directa. */}
-                <Route path="audit" element={<AuditPage />} />
-                <Route path="*" element={<NotFoundPage />} />
-              </Route>
-            </Routes>
-          </BrowserRouter>
+          <LanguageProvider>
+            <BrowserRouter>
+              <Routes>
+                <Route element={<Layout />}>
+                  <Route index element={<HomePage />} />
+                  <Route path="movies/:movieId" element={<MoviePage />} />
+                  {/* Ruta oculta: sin enlace en la navegación, se abre por URL directa. */}
+                  <Route path="audit" element={<AuditPage />} />
+                  <Route path="*" element={<NotFoundPage />} />
+                </Route>
+              </Routes>
+            </BrowserRouter>
+          </LanguageProvider>
         </UserProvider>
       </StatusProvider>
     </QueryClientProvider>

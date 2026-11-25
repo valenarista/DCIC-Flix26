@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, Navigate, useLocation, useParams } from "react-router";
 import { useMovie } from "../api/catalog";
 import { ApiError } from "../api/http";
@@ -8,8 +8,21 @@ import { QueryError } from "../components/QueryError";
 import { Skeleton } from "../components/Skeleton";
 import { SimilarSection } from "../features/recommendations/SimilarSection";
 import { ReviewsSection } from "../features/reviews/ReviewsSection";
+import {
+  TranslationNote,
+  TranslationToggle,
+  useTranslatedText,
+} from "../features/translate/translation";
 import { VoteSection } from "../features/vote/VoteSection";
 import { formatDate, formatRuntime } from "../lib/format";
+import {
+  shownLanguage,
+  type Language,
+  type LanguageOverride,
+  type TargetLang,
+} from "../lib/translate";
+import { useLanguage } from "../state/language";
+import { useSystemStatus } from "../state/status";
 
 // A partir de este largo la sinopsis se recorta para no empujar el resto fuera de la vista.
 const LONG_PLOT = 420;
@@ -18,6 +31,12 @@ export function MoviePage() {
   const { movieId = "" } = useParams();
   const { search } = useLocation();
   const { data: movie, error, isPending, refetch } = useMovie(movieId);
+  const { language } = useLanguage();
+  const { status } = useSystemStatus();
+  // El toggle vale para la película en que se tocó: al pasar a otra manda el selector global.
+  const [override, setOverride] = useState<(LanguageOverride & { movieId: string }) | null>(null);
+  const enabled = status?.features.translation ?? false;
+  const lang = shownLanguage(language, override?.movieId === movieId ? override : null, enabled);
 
   // Al pasar a una película similar se vuelve arriba. Con llaves: en navegadores nuevos
   // `scrollTo` devuelve una Promise y React la tomaría como función de limpieza.
@@ -43,16 +62,29 @@ export function MoviePage() {
         <div className="w-52 max-w-full ring-1 ring-edge md:w-auto md:self-start">
           <Poster key={movie.id} title={movie.title} year={movie.year} src={movie.poster} />
         </div>
-        <Details key={movie.id} movie={movie} />
+        <Details key={movie.id} movie={movie} lang={lang}>
+          <TranslationToggle
+            global={language}
+            shown={lang}
+            enabled={enabled}
+            onChange={(shown: Language) => setOverride({ movieId, global: language, shown })}
+          />
+        </Details>
       </div>
       <SimilarSection movieId={movie.id} />
       <VoteSection movieId={movie.id} />
-      <ReviewsSection movieId={movie.id} />
+      <ReviewsSection movieId={movie.id} lang={lang} />
     </article>
   );
 }
 
-function Details({ movie }: { movie: Movie }) {
+interface DetailsProps {
+  movie: Movie;
+  lang: TargetLang | null;
+  children: ReactNode;
+}
+
+function Details({ movie, lang, children }: DetailsProps) {
   const { rating, votes } = movie.imdb;
 
   return (
@@ -86,20 +118,29 @@ function Details({ movie }: { movie: Movie }) {
           ))}
         </ul>
       )}
-      <Plot text={movie.fullplot ?? movie.plot} />
+      {children}
+      <Plot text={movie.fullplot ?? movie.plot} lang={lang} />
       <Credits movie={movie} />
     </div>
   );
 }
 
-function Plot({ text }: { text: string | null }) {
+function Plot({ text: original, lang }: { text: string | null; lang: TargetLang | null }) {
   const [expanded, setExpanded] = useState(false);
+  const translation = useTranslatedText(original, lang);
+  const { text } = translation;
   if (!text) return <p className="mt-6 italic text-fog">Sin sinopsis.</p>;
   const long = text.length > LONG_PLOT;
 
   return (
-    <div className="mt-6 max-w-prose">
-      <p className={`leading-relaxed ${long && !expanded ? "line-clamp-5" : ""}`}>{text}</p>
+    <div className="mt-6 max-w-prose" aria-busy={translation.state === "pending"}>
+      <p
+        lang={translation.state === "translated" ? (lang ?? undefined) : undefined}
+        className={`leading-relaxed ${long && !expanded ? "line-clamp-5" : ""} ${translation.state === "pending" ? "opacity-60" : ""}`}
+      >
+        {text}
+      </p>
+      <TranslationNote translation={translation} />
       {long && (
         <button
           type="button"
