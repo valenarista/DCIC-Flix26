@@ -3,8 +3,14 @@ import logging
 import signal
 
 from app.config import Settings
+from app.handlers.interactions import InteractionHandler
 from dcicflix_shared.logging import setup_logging
-from dcicflix_shared.messaging import connect_broker, declare_topology, open_channel
+from dcicflix_shared.messaging import (
+    INGEST_QUEUE,
+    connect_broker,
+    declare_topology,
+    open_channel,
+)
 from dcicflix_shared.mongo import connect_mongo
 
 settings = Settings()
@@ -20,8 +26,17 @@ async def main() -> None:
 
     mongo = await connect_mongo(settings.mongo_uri)
     broker = await connect_broker(settings.rabbitmq_url)
-    channel = await open_channel(broker)
-    await declare_topology(channel)
+    consume_channel = await open_channel(broker, prefetch=settings.prefetch)
+    publish_channel = await open_channel(broker)
+    await declare_topology(consume_channel)
+    handler = InteractionHandler(
+        mongo[settings.mongo_db],
+        publish_channel,
+        service_name=settings.service_name,
+        retry_delay_s=settings.retry_delay_s,
+    )
+    queue = await consume_channel.get_queue(INGEST_QUEUE, ensure=False)
+    await queue.consume(handler)
     logger.info("ingest-worker started")
     try:
         await stop.wait()
