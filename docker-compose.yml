@@ -12,7 +12,8 @@ x-python-healthcheck: &python-healthcheck
 
 services:
   mongo:
-    image: mongo:8.0.34
+    # 7.0 y no 8.x: mongod 8 se niega a arrancar en kernels Linux >= 6.19 (SERVER-121912).
+    image: mongo:7.0.48
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USER:-root}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGO_ROOT_PASSWORD:-dcicflix-root}
