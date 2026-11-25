@@ -1,24 +1,5 @@
-import re
-
-from app.rules.base import Document, Fix, is_int
-
-_MINUTES = re.compile(r"(\d+)(?:\s*min)?")
-_HOURS_MINUTES = re.compile(r"(\d+)h\s*(\d+)m")
-
-
-def parse_runtime(value: object) -> int | None:
-    """Minutos de `95`, `"95"`, `"120 min"` o `"1h 30m"`. Un negativo se toma en valor
-    absoluto: en el crudo son duraciones normales con el signo cambiado."""
-    text = value.strip() if isinstance(value, str) else ""
-    if is_int(value):
-        minutes = abs(value)
-    elif match := _MINUTES.fullmatch(text):
-        minutes = int(match.group(1))
-    elif match := _HOURS_MINUTES.fullmatch(text):
-        minutes = int(match.group(1)) * 60 + int(match.group(2))
-    else:
-        return None
-    return minutes or None
+from app.rules.base import Document, Fix
+from dcicflix_shared.normalize import is_int, parse_runtime
 
 
 def detect(movie: Document) -> bool:

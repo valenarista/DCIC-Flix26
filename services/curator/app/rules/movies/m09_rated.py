@@ -1,4 +1,5 @@
 from app.rules.base import Document, Fix
+from dcicflix_shared.normalize import normalize_rated
 
 
 def detect(movie: Document) -> bool:
@@ -7,4 +8,4 @@ def detect(movie: Document) -> bool:
 
 
 def fix(movie: Document) -> Fix:
-    return Fix("updated", {"rated": movie["rated"].strip().upper()})
+    return Fix("updated", {"rated": normalize_rated(movie["rated"])})

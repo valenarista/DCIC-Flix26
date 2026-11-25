@@ -1,25 +1,12 @@
-import re
 from datetime import datetime
 
-from app.rules.base import Document, Fix, is_int
+from app.rules.base import Document, Fix
 from dcicflix_shared.contracts.documents import YEAR_MAX, YEAR_MIN
-
-# El primer grupo de 4 dígitos: "2010è", "circa 2013" y rangos de miniseries "2006è2012".
-_YEAR = re.compile(r"\d{4}")
+from dcicflix_shared.normalize import is_int, parse_year
 
 
 def _valid(year: object) -> bool:
     return is_int(year) and YEAR_MIN <= year <= YEAR_MAX
-
-
-def parse_year(value: object) -> int | None:
-    if is_int(value):
-        year = abs(value)
-    elif isinstance(value, str) and (match := _YEAR.search(value)):
-        year = int(match.group())
-    else:
-        return None
-    return year if _valid(year) else None
 
 
 def detect(movie: Document) -> bool:
