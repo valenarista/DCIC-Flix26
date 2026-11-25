@@ -121,9 +121,12 @@ services:
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       MONGO_URI: mongodb://assistant:${MONGO_ASSISTANT_PASSWORD:-assistant}@mongo:27017/?authSource=admin
+      LLM_MODEL: ${LLM_MODEL:-llama3.2:3b}
+      LLM_CONCURRENCY: ${LLM_CONCURRENCY:-2}
     networks: [data_net, svc_net, llm_net]
     depends_on:
       mongo: { condition: service_healthy }
+      ollama-init: { condition: service_completed_successfully }
     healthcheck: *python-healthcheck
     restart: unless-stopped
 

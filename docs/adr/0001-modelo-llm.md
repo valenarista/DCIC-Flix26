@@ -128,6 +128,40 @@ La corrida usó el compose de entrega, concurrencia 2 y la misma máquina de la 
 
 **Concurrencia por defecto: 2** (`LLM_CONCURRENCY`, que fija a la vez `OLLAMA_NUM_PARALLEL` y la del curator). Rinde lo mismo que 4 y usa menos memoria. Falta medir la RAM con todo el sistema levantado.
 
+## Actualización (25/11/2026): traducción
+
+PLAN.md §8 pide que la traducción preserve títulos y nombres propios. Con `llama3.2:3b` los nombres de personas, personajes y lugares se respetan, pero **los títulos no se pueden garantizar**. La traducción queda como un intento sin garantía.
+
+### Dónde aparece el problema
+
+- **Reseñas:** ninguna de las 58.910 reseñas con texto del dataset nombra el título de su película. Son textos de plantilla genéricos ("Competently made, yet somewhat forgettable…"). El riesgo queda solo en las reseñas que escriban los usuarios.
+- **Plots:** 1.262 de 19.001 (6,6 %) contienen su título exacto, respetando mayúsculas. En 462 el título está al principio de una oración. Sin respetar mayúsculas la cuenta sube, pero son falsos positivos: "hotel maid" en *Hotel*, "hybrid seed corn" en *Hybrid*.
+
+### Variantes probadas
+
+Muestra: 12 de esos plots (6 con el título al inicio de oración y 6 en el medio), los 5 idiomas, temperatura 0 y concurrencia 2. Fueron 180 inferencias en 8,5 min. La medición se hizo una vez con un script fuera del repo; con 12 textos, los porcentajes son orientativos.
+
+| Variante | Título intacto | Al inicio de oración | En el medio |
+|---|---|---|---|
+| Prompt con la regla y un ejemplo por idioma (v2) | 34/60 | 11/30 | 23/30 |
+| Título reemplazado por `[T1]` y restaurado después | 34/60 | 5/30 | 29/30 |
+| Título entre `<title>` y `</title>` | 19/60 | 0/30 | 19/30 |
+
+- **v1 → v2:** v1 solo decía "no traduzcas los títulos". Devolvía "El Padrino", "Der Godfather" e incluso "Le Père Noël" para *The Godfather*. v2 agrega que el título queda en el idioma original aunque exista uno oficial, y un ejemplo por idioma con *Singin' in the Rain*. Sobre los mismos textos de prueba, v1 y v2 fallan igual: el límite es el modelo, no la redacción.
+- **Marcadores:** al inicio de la oración el modelo descarta el marcador y pone un pronombre ("Es un hombre vil…"). Además, el texto del título muchas veces es un nombre: en *Paris Trout*, *Dheepan*, *Gleason* o *Peter Pan* el plot habla del personaje, y en *Nebraska* del lugar. Al taparlo, el modelo pierde de quién se habla, y *Devil* termina en "el Devil" en lugar de "el Diablo". Con verificación (descartar la traducción si falta el marcador), el 43 % de esos plots quedaría sin traducir.
+- **Fallos de v2:** son títulos traducidos ("La fórmula", "La deuda", "Mesas Separadas") y algún error de contenido ("Elizabeth I" → "Isabel II"). En algunas salidas aparecen caracteres corruptos ("Parøs").
+
+### Decisión
+
+- **Prompt v2** (`PROMPT_VERSION = 2` en `services/assistant/app/translate/translator.py`), sin marcadores.
+- La traducción es un intento sin garantía. En el peor caso, un título sale traducido en el 6,6 % de los plots que lo nombran. El original siempre está a un clic, porque el toggle vuelve al texto del catálogo.
+- **Latencia:** ~10 s por pedido de 3 textos con el modelo cargado, ~40 s si además hay que cargarlo y 0 s si sale de `llm_cache`. La concurrencia contra Ollama la acota `LlmClient` (`LLM_CONCURRENCY`), así que una respuesta cacheada no espera a las inferencias en curso.
+
+### Consecuencias
+
+- La sección de traducción del README (M3) tiene que explicar la limitación y remitir a esta actualización.
+- La salida, si hiciera falta, es la que ya preveían las consecuencias de arriba: un modelo más grande solo para el assistant, con su propia variable. No se midió. Antes de adoptarlo hay que medir la latencia por texto en CPU y la RAM, porque convive con el modelo del curator.
+
 ## Alternativas descartadas
 
 - **`qwen2.5:3b`:** empata en exactitud con concurrencia 1, pero baja a 82 % con concurrencia 4.

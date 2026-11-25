@@ -220,11 +220,9 @@ def test_assistant_features_are_blocked_while_curating(path):
     assert response.json()["error"]["code"] == "CATALOG_NOT_READY"
 
 
-def test_translation_opens_when_indexing_but_chat_waits_for_the_model():
-    translate = _client(INDEXING).post("/api/translate", json={"items": [], "target_lang": "es"})
+def test_chat_waits_for_the_model_while_indexing():
     chat = _client(INDEXING).post("/api/chat", json={"message": "hola"})
 
-    assert translate.status_code == 200
     assert chat.status_code == 503
 
 

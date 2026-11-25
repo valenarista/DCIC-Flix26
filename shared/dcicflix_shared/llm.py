@@ -4,6 +4,8 @@ Habla la API de chat compatible con OpenAI que expone Ollama, así un proveedor 
 solo cambia `LLM_BASE_URL` (D2). Pide la salida con el JSON schema del modelo Pydantic,
 la valida, reintenta y guarda en `llm_cache` lo que validó."""
 
+import asyncio
+import contextlib
 import hashlib
 import json
 import logging
@@ -49,13 +51,28 @@ def cache_key(task: str, model: str, prompt_version: int, system: str, user: str
 
 
 class LlmClient:
-    def __init__(self, http: httpx.AsyncClient, model: str, cache: AsyncCollection | None) -> None:
+    def __init__(
+        self,
+        http: httpx.AsyncClient,
+        model: str,
+        cache: AsyncCollection | None,
+        max_concurrency: int | None = None,
+    ) -> None:
         self._http = http
         self._model = model
         self._cache = cache
+        # Limita solo los pedidos al proveedor: una respuesta cacheada no hace cola detrás
+        # de las inferencias en curso. Lo usa el assistant, que atiende pedidos
+        # concurrentes; el curator acota la concurrencia por su cuenta.
+        self._slots = asyncio.Semaphore(max_concurrency) if max_concurrency else None
 
     @classmethod
-    def from_settings(cls, settings: LlmSettings, db: AsyncDatabase | None) -> "LlmClient":
+    def from_settings(
+        cls,
+        settings: LlmSettings,
+        db: AsyncDatabase | None,
+        max_concurrency: int | None = None,
+    ) -> "LlmClient":
         headers = {}
         if settings.llm_api_key is not None:
             headers["Authorization"] = f"Bearer {settings.llm_api_key.get_secret_value()}"
@@ -63,7 +80,7 @@ class LlmClient:
             base_url=settings.llm_base_url, headers=headers, timeout=settings.llm_timeout_s
         )
         cache = db[CACHE_COLLECTION] if db is not None else None
-        return cls(http, settings.llm_model, cache)
+        return cls(http, settings.llm_model, cache, max_concurrency)
 
     @property
     def model(self) -> str:
@@ -103,7 +120,8 @@ class LlmClient:
             },
         }
         for attempt in range(1, INVALID_RESPONSE_RETRIES + 2):
-            content = await self._chat(payload)
+            async with self._slots or contextlib.nullcontext():
+                content = await self._chat(payload)
             try:
                 parsed = response_model.model_validate_json(content)
             except ValidationError as exc:

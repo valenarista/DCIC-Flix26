@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import httpx
@@ -15,6 +16,10 @@ from dcicflix_shared.llm import (
 )
 
 pytestmark = pytest.mark.anyio
+
+# `no_backoff` reemplaza asyncio.sleep en todo el módulo asyncio, no solo en retry: los
+# tests que necesitan ceder el loop usan la referencia original.
+yield_to_loop = asyncio.sleep
 
 CALL = {"task": "l01", "prompt_version": 1, "system": "rubric", "user": 'Review: "Great"'}
 
@@ -127,6 +132,58 @@ async def test_cache_hit_skips_the_provider():
     assert document["task"] == "l01"
     assert document["model"] == "llama3.2:3b"
     assert document["response"] == {"rating": 5, "confidence": 0.9}
+
+
+def blocking_client(
+    release: asyncio.Event, cache=None, max_concurrency: int = 1
+) -> tuple[LlmClient, list[int]]:
+    """Cada pedido queda en vuelo hasta `release`; anota cuántos había en vuelo al llegar."""
+    in_flight = 0
+    seen: list[int] = []
+
+    async def handler(_: httpx.Request) -> httpx.Response:
+        nonlocal in_flight
+        in_flight += 1
+        seen.append(in_flight)
+        await release.wait()
+        in_flight -= 1
+        return chat_response('{"rating": 3, "confidence": 0.5}')
+
+    http = httpx.AsyncClient(base_url="http://ollama", transport=httpx.MockTransport(handler))
+    return LlmClient(http, "llama3.2:3b", cache, max_concurrency), seen
+
+
+async def test_max_concurrency_bounds_requests_in_flight():
+    release = asyncio.Event()
+    client, seen = blocking_client(release, max_concurrency=2)
+    calls = [client.complete(Rating, **{**CALL, "user": f"text {n}"}) for n in range(5)]
+    tasks = [asyncio.create_task(call) for call in calls]
+    async with asyncio.timeout(1):
+        while len(seen) < 2:
+            await yield_to_loop(0)
+    for _ in range(20):
+        await yield_to_loop(0)
+    assert seen == [1, 2]
+    release.set()
+    await asyncio.gather(*tasks)
+    assert len(seen) == 5
+    assert max(seen) == 2
+
+
+async def test_cache_hit_does_not_wait_for_a_free_slot():
+    cache = FakeCollection()
+    warm, _ = make_client([chat_response('{"rating": 5, "confidence": 0.9}')], cache)
+    await warm.complete(Rating, **CALL)
+    release = asyncio.Event()
+    client, seen = blocking_client(release, cache, max_concurrency=1)
+    busy = asyncio.create_task(client.complete(Rating, **{**CALL, "user": "other"}))
+    async with asyncio.timeout(1):
+        while not seen:
+            await yield_to_loop(0)
+    cached = await asyncio.wait_for(client.complete(Rating, **CALL), timeout=1)
+    assert cached == Rating(rating=5, confidence=0.9)
+    release.set()
+    await busy
 
 
 async def test_invalid_answers_are_not_cached():

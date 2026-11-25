@@ -9,7 +9,16 @@ from app.cache import TtlCache
 from app.config import Settings
 from app.errors import register_error_handlers
 from app.middleware import request_id_middleware
-from app.routers import assistant, audit, catalog, health, interactions, recommendations, status
+from app.routers import (
+    assistant,
+    audit,
+    catalog,
+    health,
+    interactions,
+    recommendations,
+    status,
+    translate,
+)
 from app.status_hub import StatusHub
 from dcicflix_shared.logging import setup_logging
 from dcicflix_shared.messaging import connect_broker, declare_topology, open_channel
@@ -65,6 +74,7 @@ for router in (
     interactions.router,
     recommendations.router,
     audit.router,
+    translate.router,
     assistant.router,
 ):
     app.include_router(router)
