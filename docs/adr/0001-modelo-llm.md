@@ -91,6 +91,43 @@ PLAN.md §15 fija un presupuesto total de menos de 6 GB y D11 pide diseñar para
 - **Contexto del modelo:** Ollama reporta 4096 tokens de contexto. Hoy cada pedido usa ~400 y ninguno se cortó, pero si se agranda el prompt o el few-shot hay que verificar que siga alcanzando con varios pedidos en paralelo.
 - **Traducción y chat no se midieron.** Se verifican en M2. Si `llama3.2:3b` no rinde ahí, el assistant puede usar otro modelo con su propia variable, a costa de más RAM.
 
+## Actualización (25/11/2026): cuántas inferencias hace L01
+
+La proyección de arriba suponía 928 inferencias. Con el pipeline completo, las reseñas que llegan a L01 son **2.130**: las 928 nulas del crudo más las que R06 deja en `null` por tener un rating fuera de 1–5 y texto válido (lo fija `test_pipeline.py`). Una por pedido serían ~65 min con 4 pedidos en paralelo.
+
+El dataset repite textos de plantilla: esas 2.130 reseñas tienen solo **842 textos distintos** después de normalizar espacios y mayúsculas. L01 consulta al modelo una vez por texto y le asigna el resultado a todo el grupo, con un evento de auditoría por reseña (`text_hash`, `group_size` y `representative` en la evidencia). Al modelo le llega el mismo texto que antes, así que la exactitud medida sigue valiendo. Con 4 en paralelo, 842 ÷ 0,55 por segundo da **~26 min**.
+
+838 de esos 842 textos también aparecen en reseñas calificadas, siempre con el mismo rating. No se usan para imputar, porque el enunciado pide que lo haga el LLM. Sí se usan para medirlo: `audit_runs.imputation.template_agreement` compara lo que infiere el modelo con ese rating. Por la misma razón, el few-shot y la muestra de calibración excluyen los textos que hay que imputar.
+
+### Ajuste de la rúbrica y calibración
+
+La primera calibración dio 66 % de exactitud. Para probar rúbricas sin inflar la métrica que se reporta, armé una **muestra de ajuste** con otra semilla, sin superponerse con la de calibración: 94–96 reseñas con rating conocido, `llama3.2:3b`, 4 pedidos en paralelo.
+
+| Variante | Exacta | ±1 | MAE |
+|---|---|---|---|
+| Rúbrica actual (v1), 1 ejemplo por estrella | 57 % | 89 % | 0,54 |
+| Criterios explícitos para 2 (algún elogio) y 4 (alguna reserva) | 56 % | 85 % | 0,58 |
+| Criterios + justificación antes del rating en el JSON | 53 % | 86 % | 0,60 |
+| v1 con 2 ejemplos por estrella | 54 % | 87 % | 0,59 |
+| v1 con 3 ejemplos por estrella | 57 % | 89 % | 0,53 (5× más lenta, con timeouts) |
+
+Ninguna variante mejora a v1, así que **el prompt queda en v1** (`PROMPT_VERSION = 1`).
+
+Al revisar los errores apareció la causa real: casi todos los de 3, 4 y 5 estrellas son reseñas que empiezan con *"Update: Changed my mind after rewatching."*. El dataset antepone esa frase a un texto de otra plantilla y le deja un rating que contradice el texto, por ejemplo *"an instant classic"* con 3 estrellas. Son solo 222 de 56.780 reseñas calificadas, y **ninguna de las 2.130 a imputar**. Como cada una tiene un texto único, dominaban la muestra de 3 y 4 estrellas, porque la calibración se queda con un ejemplo por texto y saca los de plantilla que se imputan. La calibración las excluye, igual que a las que declaran la nota en el texto. El few-shot no cambia, porque sigue siendo el prompt medido.
+
+**Calibración resultante** (97 reseñas, ~2 min): **86 % exacta, 100 % con ±1, MAE 0,14**. 1, 3 y 5 estrellas no tienen errores. Lo que queda son errores de una estrella en las notas vecinas: 2 → 1 (9 de 20) y 4 → 5 (5 de 17). En esas plantillas el tono de 1 y 2, y el de 4 y 5, es casi el mismo, y las rúbricas probadas no lo resolvieron.
+
+### Corrida completa (25/11/2026)
+
+La corrida usó el compose de entrega, concurrencia 2 y la misma máquina de la medición. 20 de los 842 textos ya estaban en `llm_cache`.
+
+- **L01: 24,9 min** para 822 textos, unos 0,55 textos por segundo. Es lo mismo que daban 4 pedidos en paralelo en el benchmark: en esta CPU el cuello es el cómputo, y pasar de 2 a 4 no acelera. La curación completa tardó 25 min.
+- **2.130 de 2.130 reseñas imputadas**, ninguna sin resolver y ningún JSON inválido.
+- **Acuerdo con la plantilla** (838 textos): **86,5 % exacta, 100 % con ±1, MAE 0,13**. Coincide con la calibración, y tiene más peso porque mide justo los textos que se imputaron. Los errores son los mismos: 2 → 1 (57 de 133) y 4 → 5 (54 de 265).
+- **Memoria:** Ollama ocupó 3,9 GiB con 2 pedidos en paralelo, en una sola medición a mitad de corrida. Gateway, recommender, assistant y frontend no estaban levantados.
+
+**Concurrencia por defecto: 2** (`LLM_CONCURRENCY`, que fija a la vez `OLLAMA_NUM_PARALLEL` y la del curator). Rinde lo mismo que 4 y usa menos memoria. Falta medir la RAM con todo el sistema levantado.
+
 ## Alternativas descartadas
 
 - **`qwen2.5:3b`:** empata en exactitud con concurrencia 1, pero baja a 82 % con concurrencia 4.

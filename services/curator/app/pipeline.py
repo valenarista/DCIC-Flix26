@@ -2,8 +2,8 @@
 
 No toca Mongo: recibe el crudo tal como lo devuelve pymongo y deja listos los documentos
 limpios, los `audit_events` y el resumen de la corrida. La publicación (staging, rename,
-`system_state` y evento) está en `app.publication`. L01 llega en M2: hasta entonces las
-reseñas sin rating sobreviven con su texto y la validación final las cuenta como marcadas."""
+`system_state` y evento) está en `app.publication`, y L01 (paso 8), que llama al LLM, en
+`app.imputation`."""
 
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
@@ -38,7 +38,7 @@ from app.rules.reviews import (
 from dcicflix_shared.contracts.documents import AuditEvent, Movie, Postconditions, Review
 
 # Subirla fuerza una curación nueva en el próximo arranque (PLAN.md §4.2).
-RULES_VERSION = 1
+RULES_VERSION = 2
 
 # M06 no está: solo detecta, y si alguna vez cuenta algo lo rechaza la validación final.
 MOVIE_FIXES: tuple[tuple[str, Callable[[Document], bool], Callable[[Document], Fix]], ...] = (
@@ -205,7 +205,9 @@ def to_clean_review(review: Document) -> dict:
             "user_name": review.get("user_name"),
             "movie_id": str(review["movie_id"]),
             "rating": rating,
-            "rating_source": "original" if rating is not None else None,
+            "rating_source": review.get("rating_source", "original")
+            if rating is not None
+            else None,
             "text": review.get("comment"),
             "date": review.get("date"),
             "source": "seed",

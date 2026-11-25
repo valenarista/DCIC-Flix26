@@ -90,6 +90,63 @@ class AuditEvent(BaseModel):
     ts: datetime
 
 
+class LlmEvidence(BaseModel):
+    """`evidence` de un evento L01. Las reseñas con el mismo texto normalizado comparten
+    una sola inferencia: `text_hash` identifica el grupo y `representative` es la reseña
+    cuyo texto se le mandó al modelo."""
+
+    model: str
+    prompt_version: int = Field(ge=1)
+    confidence: float | None = Field(default=None, ge=0, le=1)
+    rationale: str | None = None
+    text_hash: str
+    group_size: int = Field(ge=1)
+    representative: ObjectIdHex
+    reason: Literal["invalid_response", "skipped"] | None = None
+
+
+StarCounts = Annotated[list[int], Field(min_length=5, max_length=5)]
+
+
+class RatingMetrics(BaseModel):
+    """Exactitud de ratings inferidos contra ratings conocidos. `confusion[i][j]` cuenta
+    los de i+1 estrellas que el modelo leyó como j+1; las no resueltas cuentan como error
+    en `exact` y `within_1` y quedan fuera de `mae` y de la matriz."""
+
+    n: int
+    exact: float | None
+    within_1: float | None
+    mae: float | None
+    unresolved: int
+    confusion: Annotated[list[StarCounts], Field(min_length=5, max_length=5)]
+
+
+class Imputation(BaseModel):
+    """Resumen de L01 en `audit_runs`. `template_agreement` compara cada texto imputado
+    con el rating único que ese mismo texto tiene en reseñas calificadas, cuando existe.
+    El prompt queda guardado para que la calibración use exactamente el mismo."""
+
+    model: str
+    prompt_version: int
+    system_prompt: str
+    few_shot_ids: list[ObjectIdHex]
+    reviews: int
+    texts: int
+    imputed: int
+    unresolved: int
+    stars: StarCounts
+    template_agreement: RatingMetrics | None = None
+
+
+class Calibration(BaseModel):
+    """Muestra estratificada de reseñas con rating conocido, ocultado al modelo (§6.3)."""
+
+    model: str
+    prompt_version: int
+    per_star: int
+    metrics: RatingMetrics
+
+
 class Postconditions(BaseModel):
     """El "después" de la validación final (PLAN.md §6.1, paso 9). `detectors` vuelve a
     correr los detectores del diagnóstico: solo las reglas que marcan sin corregir pueden
@@ -116,4 +173,6 @@ class AuditRun(BaseModel):
     diagnosis: dict[RuleId, int] = {}
     corrections: dict[RuleId, dict[AuditAction, int]] = {}
     postconditions: Postconditions | None = None
+    imputation: Imputation | None = None
+    calibration: Calibration | None = None
     error: str | None = None
