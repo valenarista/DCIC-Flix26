@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { queryString } from "../api/http";
 import type { SystemStatus } from "../api/types";
 import { initialStatusState, statusReducer } from "../state/statusReducer";
+import { formatDate, formatRuntime } from "./format";
 import { pageWindow } from "./pageWindow";
 import { posterHue } from "./posterHue";
 
@@ -95,5 +96,21 @@ describe("statusReducer", () => {
     expect(
       statusReducer(lost, { type: "status", status: status("CURATING"), at: 1 }).unreachable,
     ).toBe(false);
+  });
+});
+
+describe("formatos", () => {
+  it("escribe la duración en horas y minutos", () => {
+    expect(formatRuntime(45)).toBe("45 min");
+    expect(formatRuntime(120)).toBe("2 h");
+    expect(formatRuntime(136)).toBe("2 h 16 min");
+  });
+
+  it("no corre las fechas de calendario según la zona horaria", () => {
+    expect(formatDate("1999-03-31T00:00:00Z")).toBe("31 de marzo de 1999");
+  });
+
+  it("avisa cuando no hay fecha", () => {
+    expect(formatDate(null)).toBe("Sin fecha");
   });
 });

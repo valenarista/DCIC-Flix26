@@ -166,8 +166,14 @@ class CatalogReader:
         return sorted({genre for value in values for genre in split_genres(value)})
 
     async def get_movie(self, movie_id: str) -> Movie | None:
+        """Un id de una copia fusionada devuelve la película canónica (con otro id): así
+        un enlace abierto durante la curación no queda roto cuando termina."""
         key = self._movie_id(movie_id)
-        doc = await self._movies.find_one({"_id": key}) if key is not None else None
+        if key is None:
+            return None
+        doc = await self._movies.find_one({"_id": key})
+        if doc is None and not self._raw:
+            doc = await self._movies.find_one({"merged_from": key})
         return to_movie(doc) if doc else None
 
     async def movie_reviews(self, movie_id: str, page: int, size: int) -> Page[ReviewItem] | None:

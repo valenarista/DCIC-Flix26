@@ -1,8 +1,9 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { getJson, queryString } from "./http";
-import type { MovieSummary, Page, RecommendationList, UserSummary } from "./types";
+import type { Movie, MovieSummary, Page, RecommendationList, Review, UserSummary } from "./types";
 
 export const PAGE_SIZE = 24;
+export const REVIEWS_PAGE_SIZE = 10;
 
 export type MovieSort = "title" | "year" | "rating";
 
@@ -48,5 +49,37 @@ export function useRecommendations(userId: string) {
     queryKey: ["recommendations", userId],
     queryFn: ({ signal }) =>
       getJson<RecommendationList>(`/api/recommendations/users/${userId}?k=12`, signal),
+  });
+}
+
+export function useMovie(movieId: string) {
+  return useQuery({
+    queryKey: ["movie", movieId],
+    queryFn: ({ signal }) => getJson<Movie>(`/api/movies/${encodeURIComponent(movieId)}`, signal),
+  });
+}
+
+export function useMovieReviews(movieId: string, page: number) {
+  return useQuery({
+    queryKey: ["reviews", movieId, page],
+    queryFn: ({ signal }) =>
+      getJson<Page<Review>>(
+        `/api/movies/${encodeURIComponent(movieId)}/reviews${queryString({ page, size: REVIEWS_PAGE_SIZE })}`,
+        signal,
+      ),
+    // Solo se conserva la página anterior dentro de la misma película.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[1] === movieId ? previous : undefined,
+  });
+}
+
+export function useSimilarMovies(movieId: string) {
+  return useQuery({
+    queryKey: ["similar", movieId],
+    queryFn: ({ signal }) =>
+      getJson<RecommendationList>(
+        `/api/recommendations/movies/${encodeURIComponent(movieId)}/similar?k=12`,
+        signal,
+      ),
   });
 }

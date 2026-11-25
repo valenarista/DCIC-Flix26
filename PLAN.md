@@ -474,7 +474,7 @@ Formato de error único: `{"error": {"code": "CATALOG_NOT_READY", "message": "..
 | GET | `/api/status/stream` | SSE con cambios de fase y progreso | Siempre |
 | GET | `/api/movies` | Listado paginado: `q`, `genre`, `year_from`, `year_to`, `sort`, `page`, `size` | Siempre |
 | GET | `/api/genres` | Géneros disponibles | Siempre |
-| GET | `/api/movies/{id}` | Ficha completa | Siempre |
+| GET | `/api/movies/{id}` | Ficha completa; el id de un duplicado fusionado devuelve la película canónica | Siempre |
 | GET | `/api/movies/{id}/reviews` | Reseñas paginadas | Siempre |
 | GET | `/api/users?q=&limit=` | Búsqueda de usuarios con cantidad de reseñas (20 por defecto, máx. 100) | Siempre |
 | GET | `/api/users/{id}/reviews` | Historial del usuario | Siempre |
