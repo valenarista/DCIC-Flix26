@@ -63,8 +63,19 @@ jobs:
           - { project: services/gateway, source: app, tests: true }
           - { project: services/recommender, source: app, tests: true }
           - { project: services/assistant, source: app, tests: false }
-          - { project: services/ingest-worker, source: app, tests: false }
+          - { project: services/ingest-worker, source: app, tests: true }
           - { project: services/curator, source: app, tests: true }
+    # Los tests de store del ingest-worker necesitan un Mongo real (índice único, updates
+    # atómicos); los demás proyectos lo ignoran.
+    services:
+      mongo:
+        image: mongo:8.0.34
+        ports: ["27017:27017"]
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping: 1}).ok'"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      MONGO_TEST_URI: mongodb://localhost:27017
     defaults:
       run:
         working-directory: ${{ matrix.project }}
