@@ -31,7 +31,11 @@ export function SearchBox() {
   };
 
   return (
-    <form role="search" onSubmit={onSubmit} className="min-w-0 flex-1 sm:max-w-md">
+    <form
+      role="search"
+      onSubmit={onSubmit}
+      className="order-last w-full sm:order-none sm:w-auto sm:min-w-0 sm:max-w-md sm:flex-1"
+    >
       <input
         type="search"
         aria-label="Buscar películas por título"
