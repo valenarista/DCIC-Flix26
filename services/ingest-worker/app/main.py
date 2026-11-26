@@ -34,6 +34,7 @@ async def main() -> None:
         publish_channel,
         service_name=settings.service_name,
         retry_delay_s=settings.retry_delay_s,
+        curation_poll_s=settings.curation_poll_s,
     )
     queue = await consume_channel.get_queue(INGEST_QUEUE, ensure=False)
     await queue.consume(handler)

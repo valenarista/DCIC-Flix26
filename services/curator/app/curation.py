@@ -103,8 +103,8 @@ async def curate(
 
         await update_state(db, "curation", step="publication")
         started = time.monotonic()
-        # Se leen recién acá para achicar la ventana en la que el ingest-worker todavía
-        # escribe votos de la cola sobre el `reviews` que el rename va a reemplazar.
+        # Mientras la curación corre, el ingest-worker retiene los votos de la cola: nadie
+        # escribe en el `reviews` que el rename va a reemplazar.
         user_reviews = await db.reviews.find({"source": "user"}).to_list()
         catalog = keep_user_reviews(catalog, user_reviews, audit)
         run.record.corrections = {rule: dict(counts) for rule, counts in audit.corrections.items()}
