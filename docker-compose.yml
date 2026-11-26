@@ -4,11 +4,19 @@ x-backend-env: &backend-env
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
   RABBITMQ_URL: amqp://${RABBITMQ_USER:-dcicflix}:${RABBITMQ_PASSWORD:-dcicflix}@rabbitmq:5672/
 
+# Warm start (PLAN.md §14, meta < 10 s):
+# - start_interval: durante el start_period se chequea cada 1 s; con solo el interval de 5 s
+#   cada eslabón de depends_on esperaba hasta 5 s de más.
+# - Los servicios Python dependen de rabbitmq con service_started, no service_healthy: el
+#   broker tarda ~6 s en arrancar y mientras tanto importan y conectan a Mongo;
+#   connect_broker reintenta hasta que abre.
 x-python-healthcheck: &python-healthcheck
   test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=2)"]
   interval: 5s
   timeout: 3s
   retries: 20
+  start_period: 60s
+  start_interval: 1s
 
 services:
   mongo:
@@ -35,6 +43,7 @@ services:
       timeout: 5s
       retries: 60
       start_period: 120s
+      start_interval: 1s
     restart: unless-stopped
 
   rabbitmq:
@@ -46,10 +55,15 @@ services:
     volumes: [rabbitmq-data:/var/lib/rabbitmq]
     networks: [msg_net]
     healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      # Abrir el puerto AMQP con bash tarda milisegundos; rabbitmq-diagnostics levanta una VM
+      # de Erlang en cada chequeo (~0,5 s en reposo y más mientras arranca el resto). El
+      # listener se abre al final del arranque y connect_broker reintenta si entra antes.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/5672"]
       interval: 5s
       timeout: 10s
       retries: 30
+      start_period: 60s
+      start_interval: 1s
     restart: unless-stopped
 
   ollama:
@@ -64,6 +78,8 @@ services:
       interval: 5s
       timeout: 5s
       retries: 30
+      start_period: 60s
+      start_interval: 1s
     restart: unless-stopped
 
   ollama-init:
@@ -88,7 +104,7 @@ services:
     networks: [data_net, msg_net, llm_net]
     depends_on:
       mongo: { condition: service_healthy }
-      rabbitmq: { condition: service_healthy }
+      rabbitmq: { condition: service_started }
       ollama-init: { condition: service_completed_successfully }
     restart: on-failure   # job: exit 0 al terminar; si falla, reanuda
 
@@ -100,7 +116,7 @@ services:
     networks: [data_net, msg_net]
     depends_on:
       mongo: { condition: service_healthy }
-      rabbitmq: { condition: service_healthy }
+      rabbitmq: { condition: service_started }
     restart: unless-stopped
 
   recommender:
@@ -112,7 +128,7 @@ services:
     networks: [data_net, msg_net, svc_net]
     depends_on:
       mongo: { condition: service_healthy }
-      rabbitmq: { condition: service_healthy }
+      rabbitmq: { condition: service_started }
     healthcheck: *python-healthcheck
     restart: unless-stopped
 
@@ -138,7 +154,7 @@ services:
     networks: [edge_net, svc_net, msg_net, data_net]
     depends_on:   # no depende de recommender ni assistant: debe arrancar igual y degradar
       mongo: { condition: service_healthy }
-      rabbitmq: { condition: service_healthy }
+      rabbitmq: { condition: service_started }
     healthcheck: *python-healthcheck
     restart: unless-stopped
 
@@ -146,13 +162,15 @@ services:
     build: ./frontend
     ports: ["${FRONTEND_PORT:-8080}:80"]
     networks: [edge_net]
-    depends_on:
-      gateway: { condition: service_healthy }
+    depends_on:   # nginx resuelve el gateway en cada request (resolver + variable en proxy_pass)
+      gateway: { condition: service_started }
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
       interval: 5s
       timeout: 3s
       retries: 20
+      start_period: 30s
+      start_interval: 1s
     restart: unless-stopped
 
 networks:

@@ -2,11 +2,12 @@
 
 Cosas que el hito M0 deja a propósito o que no cumple todavía. No bloquean el trabajo de M1, pero conviene revisarlas antes de la entrega.
 
-## Warm start de 23 s (meta: menos de 10 s)
+## Warm start: resuelto (8,5 s, meta: menos de 10 s)
 
-- **Qué pasa:** con el esqueleto de M0, `docker compose down` + `up` tarda unos 23 s hasta que todos los servicios están sanos. El PLAN.md (§14) pide menos de 10 s hasta `READY`.
-- **Qué se sabe:** Mongo tarda unos 7 s en estar sano en warm start y los servicios Python esperan por `depends_on` en cadena (mongo y rabbitmq, después los servicios, después el gateway y el frontend). No se midió cuánto aporta cada tramo.
-- **A analizar:** medir el tiempo por servicio, evaluar el `start_period` y el `interval` de los healthchecks, y paralelizar el arranque donde la dependencia no sea real. Se mide de nuevo en M3, cuando el recommender cargue artefactos.
+- **Qué pasaba:** en M0 `docker compose down` + `up` tardaba 23 s, y 13,7 s al empezar M3. El tiempo no era el arranque de cada servicio sino la espera entre eslabones de `depends_on`: cada healthcheck corría cada 5 s y los servicios Python recién arrancaban cuando RabbitMQ (~6 s de arranque) estaba sano.
+- **Qué se hizo:** `start_interval: 1s` en todos los healthchecks; healthcheck de RabbitMQ por puerto en lugar de `rabbitmq-diagnostics` (3 ms contra ~0,5 s por chequeo); los servicios Python dependen de `rabbitmq` con `service_started` y `connect_broker` reintenta cada 1 s; el frontend depende del gateway con `service_started` (nginx ya lo resuelve en cada request).
+- **Medición:** `READY` a los 8,5 s en tres corridas seguidas, en la máquina de desarrollo. Falta repetirla en el clon limpio de M3.
+- **Efecto visible:** durante el warm start los servicios loguean 3 o 4 advertencias de reintento hacia RabbitMQ hasta que abre el puerto.
 
 ## Roles de Mongo por base, no por colección
 
