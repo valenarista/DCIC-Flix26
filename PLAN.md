@@ -943,7 +943,7 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 - [ ] **M1** Mensajería: publish con confirms, `ingest-worker` idempotente, DLQ, `interaction_log`, `interaction.persisted`.
 - [ ] **M1** Frontend: layout, kit de componentes, catálogo con filtros y búsqueda, ficha, reseñas paginadas, selector de usuario, banner de estado.
 - [x] **M2** Formulario voto+reseña con estados pendiente/publicada y bloqueo por fase en UI y API. *(#22)*
-- [ ] **M2** `check_network_isolation.sh`, `smoke_test.sh` y prueba de resiliencia de mensajes. *(los dos scripts ya existen desde M0; queda la prueba de resiliencia)*
+- [x] **M2** `check_network_isolation.sh`, `smoke_test.sh` y prueba de resiliencia de mensajes. *(`resilience_test.py`: 50 votos con el worker detenido y `rabbitmq` reiniciado con ellos en cola; los 50 quedan persistidos, sin duplicados ni DLQ, en 23 s. Los tres scripts pasan contra el stack)*
 - [ ] **M3** Pulido responsivo, warm start medido, prueba en clon limpio, secciones del README y diagramas.
 
 ### 12.4 Contratos de integración entre integrantes
@@ -1003,9 +1003,9 @@ Se ejecuta completo en M3 y de nuevo el 07/12, siempre sobre un `git clone` limp
 - [ ] Al terminar la curación, la UI se desbloquea sola, sin recargar.
 - [ ] Warm start (`docker compose down` + `up`): `READY` en menos de 10 s; el log del curator dice que no reprocesa. *(con el esqueleto de M0 el warm start mide 23 s; ver `LIMITACIONES.md`)*
 - [ ] `docker compose down -v` + `up` vuelve a un cold start completo.
-- [ ] `check_network_isolation.sh` pasa: el frontend no resuelve ni alcanza `mongo`.
+- [x] `check_network_isolation.sh` pasa: el frontend no resuelve ni alcanza `mongo`.
 - [ ] `bench_latency.py`: p95 < 100 ms en recomendaciones y similares, medido a través de nginx.
-- [ ] Resiliencia: con `ingest-worker` detenido se envían 50 votos; al relanzarlo hay 50 persistidos. Reiniciar `rabbitmq` con mensajes en cola no pierde ninguno.
+- [x] Resiliencia: con `ingest-worker` detenido se envían 50 votos; al relanzarlo hay 50 persistidos. Reiniciar `rabbitmq` con mensajes en cola no pierde ninguno. *(`scripts/resilience_test.py`)*
 - [ ] Integridad: 0 reseñas huérfanas, 0 duplicados `(user_id, movie_id)`, todos los tipos y rangos válidos (postcondiciones en `/audit`).
 - [ ] `/audit` accesible por URL directa, sin enlace en la navegación, con métricas macro y detalle.
 - [ ] README con todas las secciones que pide el enunciado (§9 del enunciado).

@@ -104,13 +104,14 @@ def wait_healthy(service: str) -> None:
     raise Failed(f"{service} no quedó healthy en {HEALTH_TIMEOUT_S}s")
 
 
-def wait_depth(expected: int) -> int:
-    """La cola quorum tarda unos segundos en elegir líder tras el reinicio."""
+def wait_depth(expected: int, queue: str = QUEUE) -> int:
+    """La cola quorum tarda unos segundos en elegir líder tras el reinicio, y sus contadores
+    se actualizan con unos segundos de atraso respecto de los acks."""
     deadline = time.monotonic() + 30
     depth = -1
     while time.monotonic() < deadline:
         try:
-            depth = queue_depths().get(QUEUE, -1)
+            depth = queue_depths().get(queue, 0)
         except Failed:
             depth = -1
         if depth == expected:
@@ -209,9 +210,8 @@ def run(api: Api, votes: int, db: str, keep: bool) -> None:
         mongo_eval(db, f"db.reviews.countDocuments({{interaction_id: {{$in: {ids_js}}}}})")
     )
     check(stored == votes, f"{stored} reseñas en Mongo para {votes} votos (sin duplicados)")
-    after = queue_depths()
-    check(after.get(QUEUE, 0) == base_depth, f"{QUEUE} vacía de mensajes de la prueba")
-    check(after.get(DLQ, 0) == base_dlq, "ningún mensaje nuevo en la DLQ")
+    check(wait_depth(base_depth) == base_depth, f"{QUEUE} vacía de mensajes de la prueba")
+    check(wait_depth(base_dlq, DLQ) == base_dlq, "ningún mensaje nuevo en la DLQ")
 
     if not keep:
         mongo_eval(
@@ -229,6 +229,8 @@ def main() -> int:
     parser.add_argument("--mongo-db", default="dcicflix")
     parser.add_argument("--keep", action="store_true", help="no borrar las reseñas de prueba")
     args = parser.parse_args()
+    # La consola de Windows usa cp1252 por defecto y rompe los acentos.
+    sys.stdout.reconfigure(encoding="utf-8")
 
     api = Api(args.base_url)
     try:
