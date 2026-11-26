@@ -8,6 +8,7 @@ from dcicflix_shared.logging import setup_logging
 from dcicflix_shared.messaging import (
     INGEST_QUEUE,
     connect_broker,
+    consume_queue,
     declare_topology,
     open_channel,
 )
@@ -35,8 +36,7 @@ async def main() -> None:
         service_name=settings.service_name,
         retry_delay_s=settings.retry_delay_s,
     )
-    queue = await consume_channel.get_queue(INGEST_QUEUE, ensure=False)
-    await queue.consume(handler)
+    await consume_queue(consume_channel, INGEST_QUEUE, handler)
     logger.info("ingest-worker started")
     try:
         await stop.wait()
