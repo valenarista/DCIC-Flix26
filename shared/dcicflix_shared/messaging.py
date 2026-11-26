@@ -1,6 +1,12 @@
+from collections.abc import Awaitable, Callable
+
 import aio_pika
 from aio_pika import DeliveryMode, ExchangeType, Message
-from aio_pika.abc import AbstractRobustChannel, AbstractRobustConnection
+from aio_pika.abc import (
+    AbstractIncomingMessage,
+    AbstractRobustChannel,
+    AbstractRobustConnection,
+)
 from aio_pika.exceptions import AMQPConnectionError
 
 from dcicflix_shared.retry import retry_with_backoff
@@ -70,6 +76,20 @@ async def declare_topology(channel: AbstractRobustChannel) -> None:
     await declare_quorum_queue(INGEST_DLQ, dlx, "interaction.submit")
     await declare_quorum_queue(RECOMMENDER_CATALOG_QUEUE, events, "catalog.cleaned")
     await declare_quorum_queue(RECOMMENDER_INTERACTIONS_QUEUE, events, "interaction.persisted")
+
+
+async def consume_queue(
+    channel: AbstractRobustChannel,
+    name: str,
+    callback: Callable[[AbstractIncomingMessage], Awaitable[None]],
+) -> None:
+    """Suscribe `callback` a una cola que ya declaró `declare_topology`.
+
+    El canal robusto vuelve a suscribir al reconectar solo las colas que obtuvo con
+    `declare_queue`: con `get_queue(ensure=False)`, si RabbitMQ se reinicia el servicio
+    sigue vivo pero sin consumidor, y los mensajes se acumulan en la cola."""
+    queue = await channel.declare_queue(name, passive=True)
+    await queue.consume(callback)
 
 
 async def publish(
