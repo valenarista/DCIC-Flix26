@@ -3,9 +3,11 @@ import logging
 import signal
 
 from app.config import Settings
+from app.dead_letters import watch_dead_letters
 from app.handlers.interactions import InteractionHandler
 from dcicflix_shared.logging import setup_logging
 from dcicflix_shared.messaging import (
+    INGEST_DLQ,
     INGEST_QUEUE,
     connect_broker,
     consume_queue,
@@ -38,10 +40,13 @@ async def main() -> None:
         curation_poll_s=settings.curation_poll_s,
     )
     await consume_queue(consume_channel, INGEST_QUEUE, handler)
+    dead_letters = await publish_channel.declare_queue(INGEST_DLQ, passive=True)
+    watcher = asyncio.create_task(watch_dead_letters(dead_letters, settings.dead_letter_check_s))
     logger.info("ingest-worker started")
     try:
         await stop.wait()
     finally:
+        watcher.cancel()
         await broker.close()
         await mongo.close()
 
