@@ -76,7 +76,7 @@ Todas las imágenes de Docker Hub van con **versión fijada** (nada de `latest` 
 | # | Servicio | Responsabilidad | Tecnología | Redes | Ciclo de vida |
 |---|---|---|---|---|---|
 | 1 | `mongo` | Persistencia: dataset crudo, catálogo limpio, auditoría, estado, cachés LLM | `mongo:7.0.48` oficial | `data_net` | Permanente |
-| 2 | `rabbitmq` | Broker de comandos y eventos | `rabbitmq:4.1-management` oficial | `msg_net` | Permanente |
+| 2 | `rabbitmq` | Broker de comandos y eventos | `rabbitmq:4.1.7` oficial (sin management) | `msg_net` | Permanente |
 | 3 | `ollama` | Inferencia LLM local | `ollama/ollama` oficial | `llm_net`, `egress_net` | Permanente |
 | 4 | `ollama-init` | Descarga el modelo solo si no está en el volumen | `ollama/ollama` oficial | `llm_net` | One-shot |
 | 5 | `curator` | Agente de curación: diagnóstico, saneamiento, imputación LLM, auditoría, señal de datos listos | Python | `data_net`, `msg_net`, `llm_net` | Job: termina al finalizar; en warm start sale en ~1 s |
@@ -84,7 +84,7 @@ Todas las imágenes de Docker Hub van con **versión fijada** (nada de `latest` 
 | 7 | `recommender` | Entrena, precomputa y sirve recomendaciones desde memoria | Python | `data_net`, `msg_net`, `svc_net` | Permanente |
 | 8 | `assistant` | Traducción y chat cinéfilo (RAG sobre el catálogo) | Python | `data_net`, `svc_net`, `llm_net` | Permanente |
 | 9 | `gateway` | BFF: única puerta del frontend. Lee catálogo, estado y auditoría; publica interacciones; hace de proxy hacia recommender y assistant | Python | `edge_net`, `svc_net`, `msg_net`, `data_net` | Permanente |
-| 10 | `frontend` | SPA + nginx (reverse proxy `/api/*` → gateway) | build Node + `nginx:alpine` | `edge_net` | Permanente |
+| 10 | `frontend` | SPA + nginx (reverse proxy `/api/*` → gateway) | build Node + `nginxinc/nginx-unprivileged` (sin root) | `edge_net` | Permanente |
 
 ### 3.2 Diagrama de componentes
 
@@ -182,7 +182,7 @@ services:
       start_period: 120s
 
   rabbitmq:
-    image: rabbitmq:4.1-management
+    image: rabbitmq:4.1.7
     hostname: rabbitmq   # el nombre de nodo define el directorio de datos
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-dcicflix}

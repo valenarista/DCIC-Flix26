@@ -47,7 +47,7 @@ services:
     restart: unless-stopped
 
   rabbitmq:
-    image: rabbitmq:4.1.7-management
+    image: rabbitmq:4.1.7   # sin el plugin de management: su puerto no se publica y nadie lo usa
     hostname: rabbitmq   # el nombre de nodo define el directorio de datos
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-dcicflix}
@@ -117,6 +117,14 @@ services:
     depends_on:
       mongo: { condition: service_healthy }
       rabbitmq: { condition: service_started }
+    healthcheck:
+      # Sin HTTP: el worker actualiza este archivo cada 10 s mientras está conectado al broker.
+      test: ["CMD", "python", "-c", "import os, sys, time; sys.exit(time.time() - os.path.getmtime('/tmp/ingest-worker.heartbeat') > 30)"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+      start_interval: 1s
     restart: unless-stopped
 
   recommender:
@@ -160,12 +168,12 @@ services:
 
   frontend:
     build: ./frontend
-    ports: ["${FRONTEND_PORT:-8080}:80"]
+    ports: ["${FRONTEND_PORT:-8080}:8080"]
     networks: [edge_net]
     depends_on:   # nginx resuelve el gateway en cada request (resolver + variable en proxy_pass)
       gateway: { condition: service_started }
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 5s
       timeout: 3s
       retries: 20

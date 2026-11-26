@@ -25,6 +25,15 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(entry, ensure_ascii=False)
 
 
+class _DropTransportErrors(logging.Filter):
+    """aiormq loguea como ERROR cada intento de conexión fallido y después relanza la
+    excepción: con el broker arrancando, el log se llenaba de errores que no lo son. El fallo
+    ya lo reportan como advertencia `retry_with_backoff` o la reconexión de aio-pika."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return not str(record.msg).startswith("error when creating transport")
+
+
 def setup_logging(service: str, level: str) -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(JsonFormatter(service))
@@ -37,3 +46,6 @@ def setup_logging(service: str, level: str) -> None:
         uvicorn_logger = logging.getLogger(name)
         uvicorn_logger.handlers.clear()
         uvicorn_logger.propagate = True
+    transport_logger = logging.getLogger("aiormq.connection")
+    if not any(isinstance(f, _DropTransportErrors) for f in transport_logger.filters):
+        transport_logger.addFilter(_DropTransportErrors())
