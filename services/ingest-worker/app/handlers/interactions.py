@@ -17,6 +17,7 @@ from app.store import (
 from dcicflix_shared.contracts.messages import Envelope, InteractionPersisted, InteractionSubmit
 from dcicflix_shared.logging import correlation_id_var
 from dcicflix_shared.messaging import EVENTS_EXCHANGE, publish
+from dcicflix_shared.state import read_state
 
 logger = logging.getLogger(__name__)
 
@@ -33,11 +34,14 @@ class InteractionHandler:
         *,
         service_name: str,
         retry_delay_s: float,
+        curation_poll_s: float,
     ) -> None:
         self._db = db
         self._channel = channel
         self._service_name = service_name
         self._retry_delay_s = retry_delay_s
+        self._curation_poll_s = curation_poll_s
+        self._holding = False
 
     async def __call__(self, message: AbstractIncomingMessage) -> None:
         try:
@@ -49,6 +53,7 @@ class InteractionHandler:
 
         token = correlation_id_var.set(envelope.correlation_id)
         try:
+            await self._wait_for_curation()
             rejection = await self._process(envelope)
             if rejection:
                 # Sin requeue, la cola la manda a la DLQ (dead-letter hacia dcicflix.dlx).
@@ -63,6 +68,20 @@ class InteractionHandler:
             await message.nack(requeue=True)
         finally:
             correlation_id_var.reset(token)
+
+    async def _wait_for_curation(self) -> None:
+        """Una curación nueva copia los votos `source: user` al catálogo nuevo justo antes de
+        reemplazar `reviews`: un voto escrito entre esa lectura y el rename se perdería. El
+        gateway no acepta votos durante la curación, así que solo esperan los que ya estaban
+        en la cola; sin ack, siguen en el broker si el worker se reinicia."""
+        while (await read_state(self._db)).curation.status == "running":
+            if not self._holding:
+                self._holding = True
+                logger.info("curation running: holding interactions until it finishes")
+            await asyncio.sleep(self._curation_poll_s)
+        if self._holding:
+            self._holding = False
+            logger.info("curation finished: resuming interactions")
 
     async def _process(self, envelope: Envelope[InteractionSubmit]) -> str | None:
         """Devuelve el motivo si la interacción se rechaza, o None si quedó persistida."""

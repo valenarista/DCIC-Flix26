@@ -4,7 +4,9 @@
 
 Con el `ingest-worker` detenido envía N votos y comprueba que quedan en la cola; reinicia
 `rabbitmq` con esos mensajes adentro y comprueba que no se pierde ninguno; relanza el worker
-y espera que los N queden persistidos, sin duplicados ni mensajes en la DLQ. Al final borra
+y espera que los N queden persistidos, sin duplicados ni mensajes en la DLQ. Después reinicia
+`rabbitmq` con el worker corriendo y comprueba que los votos siguientes se procesan, es decir,
+que el worker recuperó su consumidor al reconectar. Al final borra
 las reseñas de prueba (salvo `--keep`); el recomendador conserva el fold-in hasta reentrenar.
 
 Solo biblioteca estándar. Se corre desde la raíz del repo con el sistema levantado. Sale con
@@ -21,6 +23,8 @@ import urllib.request
 QUEUE = "ingest.interactions"
 DLQ = "ingest.interactions.dlq"
 PERSIST_TIMEOUT_S = 180
+RECONNECT_VOTES = 5
+RECONNECT_TIMEOUT_S = 60
 HEALTH_TIMEOUT_S = 120
 
 
@@ -144,16 +148,15 @@ def check(condition: bool, message: str) -> None:
     print(f"ok    {message}")
 
 
-def run(api: Api, votes: int, db: str, keep: bool) -> None:
-    user_id, movies = pick_targets(api, votes)
-    before = queue_depths()
-    base_depth, base_dlq = before.get(QUEUE, 0), before.get(DLQ, 0)
+def send_votes(
+    api: Api, user_id: str, movies: list[str], label: str, retry_s: float = 0
+) -> list[str]:
+    """Con `retry_s`, un 503 se reintenta: tras un reinicio del broker el gateway tarda unos
+    segundos en reconectar."""
     ids: list[str] = []
-
-    print(f"Deteniendo ingest-worker y enviando {votes} votos de {user_id}...")
-    compose("stop", "ingest-worker")
-    try:
-        for n, movie_id in enumerate(movies, 1):
+    for n, movie_id in enumerate(movies, 1):
+        deadline = time.monotonic() + retry_s
+        while True:
             status, body = api.request(
                 "POST",
                 "/api/interactions",
@@ -161,12 +164,47 @@ def run(api: Api, votes: int, db: str, keep: bool) -> None:
                     "user_id": user_id,
                     "movie_id": movie_id,
                     "rating": n % 5 + 1,
-                    "text": f"Prueba de resiliencia de mensajes, voto {n}.",
+                    "text": f"Prueba de resiliencia de mensajes, {label} {n}.",
                 },
             )
+            if status == 503 and time.monotonic() < deadline:
+                time.sleep(1)
+                continue
             if status != 202:
-                raise Failed(f"El voto {n} respondió {status}: {body}")
+                raise Failed(f"El voto {label} {n} respondió {status}: {body}")
             ids.append(body["interaction_id"])
+            break
+    return ids
+
+
+def wait_processed(api: Api, ids: list[str], timeout_s: float) -> dict[str, dict]:
+    deadline = time.monotonic() + timeout_s
+    pending = set(ids)
+    results: dict[str, dict] = {}
+    while pending and time.monotonic() < deadline:
+        for interaction_id in list(pending):
+            body = api.get(f"/api/interactions/{interaction_id}")
+            if body["status"] != "pending":
+                results[interaction_id] = body
+                pending.discard(interaction_id)
+        if pending:
+            time.sleep(1)
+    return results
+
+
+def count_persisted(results: dict[str, dict]) -> int:
+    return sum(1 for r in results.values() if r["status"] == "persisted" and not r.get("reason"))
+
+
+def run(api: Api, votes: int, db: str, keep: bool) -> None:
+    user_id, movies = pick_targets(api, votes + RECONNECT_VOTES)
+    before = queue_depths()
+    base_depth, base_dlq = before.get(QUEUE, 0), before.get(DLQ, 0)
+
+    print(f"Deteniendo ingest-worker y enviando {votes} votos de {user_id}...")
+    compose("stop", "ingest-worker")
+    try:
+        ids = send_votes(api, user_id, movies[:votes], "voto")
         check(len(ids) == votes, f"{votes} votos aceptados con 202 y el worker detenido")
         check(
             wait_depth(base_depth + votes) == base_depth + votes,
@@ -187,29 +225,32 @@ def run(api: Api, votes: int, db: str, keep: bool) -> None:
         print("Relanzando ingest-worker...")
         compose("start", "ingest-worker")
 
-    deadline = time.monotonic() + PERSIST_TIMEOUT_S
-    pending = set(ids)
-    results: dict[str, dict] = {}
-    while pending and time.monotonic() < deadline:
-        for interaction_id in list(pending):
-            body = api.get(f"/api/interactions/{interaction_id}")
-            if body["status"] != "pending":
-                results[interaction_id] = body
-                pending.discard(interaction_id)
-        if pending:
-            time.sleep(1)
-    check(
-        not pending,
-        f"ningún voto quedó pending tras relanzar el worker ({len(pending)} pendientes)",
-    )
-    persisted = [r for r in results.values() if r["status"] == "persisted" and not r.get("reason")]
-    check(len(persisted) == votes, f"{len(persisted)} de {votes} persistidos")
+    results = wait_processed(api, ids, PERSIST_TIMEOUT_S)
+    pending = votes - len(results)
+    check(not pending, f"ningún voto quedó pending tras relanzar el worker ({pending} pendientes)")
+    persisted = count_persisted(results)
+    check(persisted == votes, f"{persisted} de {votes} persistidos")
 
-    ids_js = json.dumps(ids)
+    print("Reiniciando rabbitmq con el worker corriendo...")
+    compose("restart", "rabbitmq")
+    wait_healthy("rabbitmq")
+    later = send_votes(api, user_id, movies[votes:], "voto tras reconectar", retry_s=30)
+    persisted = count_persisted(wait_processed(api, later, RECONNECT_TIMEOUT_S))
+    check(
+        persisted == RECONNECT_VOTES,
+        f"{persisted} de {RECONNECT_VOTES} votos enviados tras reiniciar rabbitmq persistidos "
+        "(el worker debe recuperar su consumidor al reconectar)",
+    )
+
+    all_ids = ids + later
+    ids_js = json.dumps(all_ids)
     stored = int(
         mongo_eval(db, f"db.reviews.countDocuments({{interaction_id: {{$in: {ids_js}}}}})")
     )
-    check(stored == votes, f"{stored} reseñas en Mongo para {votes} votos (sin duplicados)")
+    check(
+        stored == len(all_ids),
+        f"{stored} reseñas en Mongo para {len(all_ids)} votos (sin duplicados)",
+    )
     check(wait_depth(base_depth) == base_depth, f"{QUEUE} vacía de mensajes de la prueba")
     check(wait_depth(base_dlq, DLQ) == base_dlq, "ningún mensaje nuevo en la DLQ")
 

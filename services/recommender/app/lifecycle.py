@@ -31,6 +31,7 @@ from dcicflix_shared.messaging import (
     EVENTS_EXCHANGE,
     RECOMMENDER_CATALOG_QUEUE,
     RECOMMENDER_INTERACTIONS_QUEUE,
+    consume_queue,
     declare_topology,
     open_channel,
     publish,
@@ -102,14 +103,12 @@ class LifecycleCoordinator:
         self._publish_channel = await open_channel(self._broker)
         await declare_topology(self._consume_channel)
 
-        catalog_queue = await self._consume_channel.get_queue(
-            RECOMMENDER_CATALOG_QUEUE, ensure=False
+        await consume_queue(
+            self._consume_channel, RECOMMENDER_CATALOG_QUEUE, self._on_catalog_message
         )
-        await catalog_queue.consume(self._on_catalog_message)
-        interactions_queue = await self._consume_channel.get_queue(
-            RECOMMENDER_INTERACTIONS_QUEUE, ensure=False
+        await consume_queue(
+            self._consume_channel, RECOMMENDER_INTERACTIONS_QUEUE, self._on_interaction_message
         )
-        await interactions_queue.consume(self._on_interaction_message)
         self._retrain_task = asyncio.create_task(self._retrain_loop())
 
         state = await read_state(self._db)

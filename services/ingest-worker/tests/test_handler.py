@@ -8,6 +8,7 @@ from app.handlers import interactions
 from app.handlers.interactions import InteractionHandler
 from app.store import UpsertOutcome
 from dcicflix_shared.contracts.messages import Envelope, InteractionPersisted, InteractionSubmit
+from dcicflix_shared.state import SystemState
 
 pytestmark = pytest.mark.anyio
 
@@ -47,6 +48,7 @@ def store(monkeypatch):
         "upsert_review": AsyncMock(return_value=UpsertOutcome.CREATED),
         "record_result": AsyncMock(),
         "publish": AsyncMock(),
+        "read_state": AsyncMock(return_value=SystemState()),
     }
     for name, fake in fakes.items():
         monkeypatch.setattr(interactions, name, fake)
@@ -56,7 +58,11 @@ def store(monkeypatch):
 @pytest.fixture
 def handler():
     return InteractionHandler(
-        AsyncMock(), AsyncMock(), service_name="ingest-worker", retry_delay_s=0
+        AsyncMock(),
+        AsyncMock(),
+        service_name="ingest-worker",
+        retry_delay_s=0,
+        curation_poll_s=0,
     )
 
 
@@ -148,3 +154,32 @@ async def test_transient_failure_requeues_without_ack(handler, store, failing):
 
     message.nack.assert_awaited_once_with(requeue=True)
     message.ack.assert_not_awaited()
+
+
+def state_with_curation(status: str) -> SystemState:
+    return SystemState.model_validate({"curation": {"status": status}})
+
+
+async def test_vote_waits_while_curation_runs(handler, store):
+    store["read_state"].side_effect = [
+        state_with_curation("running"),
+        state_with_curation("running"),
+        state_with_curation("done"),
+    ]
+    message = make_message(make_envelope().model_dump_json().encode())
+
+    await handler(message)
+
+    assert store["read_state"].await_count == 3
+    store["upsert_review"].assert_awaited_once()
+    message.ack.assert_awaited_once()
+
+
+async def test_failed_curation_does_not_hold_votes(handler, store):
+    store["read_state"].return_value = state_with_curation("failed")
+    message = make_message(make_envelope().model_dump_json().encode())
+
+    await handler(message)
+
+    store["upsert_review"].assert_awaited_once()
+    message.ack.assert_awaited_once()
