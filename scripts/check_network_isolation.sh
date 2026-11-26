@@ -39,16 +39,18 @@ expect_success() {
   fi
 }
 
+# wget escribe a stdout (-O-) y la salida se descarta acá: Git Bash en Windows convierte
+# /dev/null en "nul" y, sin root en el contenedor, wget fallaba por permisos y no por la red.
 mongo_ip=$(docker inspect -f "{{(index .NetworkSettings.Networks \"${PROJECT}_data_net\").IPAddress}}" "${PROJECT}-mongo-1")
 
 # El código de salida de nslookup de busybox no distingue "no existe" de "sin respuesta":
 # se mira si la salida trae una resolución ("Name:").
 expect_failure "el frontend no resuelve el nombre mongo" sh -c 'nslookup mongo | grep -q "^Name:"'
-expect_failure "el frontend no alcanza mongo:27017" wget -T 2 -q -O /dev/null http://mongo:27017
+expect_failure "el frontend no alcanza mongo:27017" wget -T 2 -q -O- http://mongo:27017
 expect_failure "el frontend no tiene ruta a la IP de mongo ($mongo_ip)" \
-  wget -T 2 -q -O /dev/null "http://${mongo_ip}:27017"
+  wget -T 2 -q -O- "http://${mongo_ip}:27017"
 expect_success "el frontend alcanza gateway:8000/health" \
-  wget -T 2 -q -O /dev/null http://gateway:8000/health
+  wget -T 2 -q -O- http://gateway:8000/health
 
 if [ "$failures" -ne 0 ]; then
   echo "Aislamiento de red: $failures comprobación(es) fallaron"
