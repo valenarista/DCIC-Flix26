@@ -10,7 +10,7 @@ import { useDebouncedValue } from "../../hooks/useDebouncedValue";
 import { ACTION_LABELS, ENTITY_LABELS, type RuleRow } from "../../lib/audit";
 import { EXPLORER_ID, useExplorerQuery } from "./explorerQuery";
 
-const SELECT = "rounded-sm border border-edge bg-panel px-3 py-2 text-sm";
+const SELECT = "max-w-full rounded-sm border border-edge bg-panel px-3 py-2 text-sm";
 const ID_PATTERN = /^[0-9a-f]{0,24}$/;
 
 /** Eventos de la corrida publicada, filtrables por regla, entidad, acción o id. */
