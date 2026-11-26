@@ -857,6 +857,7 @@ dcic-flix26/
 └── scripts/
     ├── smoke_test.sh            # verificación de punta a punta tras el up
     ├── check_network_isolation.sh
+    ├── resilience_test.py       # votos con el worker caído y rabbitmq reiniciado
     └── bench_latency.py
 ```
 
@@ -941,7 +942,7 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 - [ ] **M1** Gateway: catálogo (adaptador tolerante para el crudo y lectura del limpio), status + SSE, conmutación de catálogo, flags.
 - [ ] **M1** Mensajería: publish con confirms, `ingest-worker` idempotente, DLQ, `interaction_log`, `interaction.persisted`.
 - [ ] **M1** Frontend: layout, kit de componentes, catálogo con filtros y búsqueda, ficha, reseñas paginadas, selector de usuario, banner de estado.
-- [ ] **M2** Formulario voto+reseña con estados pendiente/publicada y bloqueo por fase en UI y API.
+- [x] **M2** Formulario voto+reseña con estados pendiente/publicada y bloqueo por fase en UI y API. *(#22)*
 - [ ] **M2** `check_network_isolation.sh`, `smoke_test.sh` y prueba de resiliencia de mensajes. *(los dos scripts ya existen desde M0; queda la prueba de resiliencia)*
 - [ ] **M3** Pulido responsivo, warm start medido, prueba en clon limpio, secciones del README y diagramas.
 
