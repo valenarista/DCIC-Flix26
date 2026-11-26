@@ -8,7 +8,6 @@ from fastapi import FastAPI
 from app.cache import TtlCache
 from app.config import Settings
 from app.errors import register_error_handlers
-from app.middleware import request_id_middleware
 from app.routers import (
     assistant,
     audit,
@@ -22,6 +21,7 @@ from app.routers import (
 from app.status_hub import StatusHub
 from dcicflix_shared.logging import setup_logging
 from dcicflix_shared.messaging import connect_broker, declare_topology, open_channel
+from dcicflix_shared.middleware import RequestIdMiddleware
 from dcicflix_shared.mongo import connect_mongo
 
 # El recomendador responde desde memoria: si tarda más, para el estado es como si no estuviera.
@@ -65,7 +65,7 @@ app = FastAPI(
     redoc_url=None,
     lifespan=lifespan,
 )
-app.middleware("http")(request_id_middleware)
+app.add_middleware(RequestIdMiddleware)
 register_error_handlers(app)
 app.include_router(health.router)
 for router in (

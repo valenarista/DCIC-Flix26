@@ -10,6 +10,7 @@ from app.translate import router as translate
 from app.translate.translator import Translator
 from dcicflix_shared.llm import LlmClient
 from dcicflix_shared.logging import setup_logging
+from dcicflix_shared.middleware import RequestIdMiddleware
 from dcicflix_shared.mongo import connect_mongo
 
 settings = Settings()
@@ -32,5 +33,6 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="DCIC-Flix26 assistant", lifespan=lifespan)
+app.add_middleware(RequestIdMiddleware)
 app.include_router(health.router)
 app.include_router(translate.router)
