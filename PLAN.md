@@ -939,9 +939,9 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 - [x] **M0** *Walking skeleton*: los diez servicios en versión mínima con redes y healthchecks; `docker compose up --build` levanta todo.
 - [x] **M0** `shared/`: config, logging, mongo, messaging (`declare_topology`), state.
 - [x] **M0** OpenAPI inicial del gateway con respuestas stub.
-- [ ] **M1** Gateway: catálogo (adaptador tolerante para el crudo y lectura del limpio), status + SSE, conmutación de catálogo, flags.
-- [ ] **M1** Mensajería: publish con confirms, `ingest-worker` idempotente, DLQ, `interaction_log`, `interaction.persisted`.
-- [ ] **M1** Frontend: layout, kit de componentes, catálogo con filtros y búsqueda, ficha, reseñas paginadas, selector de usuario, banner de estado.
+- [x] **M1** Gateway: catálogo (adaptador tolerante para el crudo y lectura del limpio), status + SSE, conmutación de catálogo, flags.
+- [x] **M1** Mensajería: publish con confirms, `ingest-worker` idempotente, DLQ, `interaction_log`, `interaction.persisted`.
+- [x] **M1** Frontend: layout, kit de componentes, catálogo con filtros y búsqueda, ficha, reseñas paginadas, selector de usuario, banner de estado.
 - [x] **M2** Formulario voto+reseña con estados pendiente/publicada y bloqueo por fase en UI y API. *(#22)*
 - [x] **M2** `check_network_isolation.sh`, `smoke_test.sh` y prueba de resiliencia de mensajes. *(`resilience_test.py`: 50 votos con el worker detenido y `rabbitmq` reiniciado con ellos en cola; los 50 quedan persistidos, sin duplicados ni DLQ, en 23 s. Los tres scripts pasan contra el stack)*
 - [ ] **M3** Pulido responsivo, warm start medido, prueba en clon limpio, secciones del README y diagramas.

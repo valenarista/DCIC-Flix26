@@ -24,7 +24,7 @@ async def retry_with_backoff[T](
                 raise
             delay = min(max_delay, base_delay * 2 ** (attempt - 1))
             logger.warning(
-                "%s no disponible (intento %d/%d): %s; reintento en %.1fs",
+                "%s unavailable (attempt %d/%d): %s; retrying in %.1fs",
                 description,
                 attempt,
                 attempts,
