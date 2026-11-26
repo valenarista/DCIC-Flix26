@@ -16,7 +16,6 @@ from pymongo.errors import PyMongoError
 
 from app.config import Settings
 from app.errors import ApiError
-from app.middleware import REQUEST_ID_HEADER
 from app.schemas import MovieSummary, Recommendation, RecommendationList
 from app.status import build_status
 from dcicflix_shared.contracts.recommender import (
@@ -25,6 +24,7 @@ from dcicflix_shared.contracts.recommender import (
     UserRecommendationsResponse,
 )
 from dcicflix_shared.logging import correlation_id_var
+from dcicflix_shared.middleware import REQUEST_ID_HEADER
 from dcicflix_shared.state import read_state
 
 # El recommender responde desde memoria en milisegundos: si tarda más de esto está

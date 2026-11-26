@@ -11,9 +11,9 @@ from pydantic import ValidationError
 from app.config import Settings
 from app.errors import ApiError
 from app.gating import RETRY_AFTER_SECONDS, require_feature
-from app.middleware import REQUEST_ID_HEADER
 from dcicflix_shared.contracts.assistant import TranslateRequest, TranslateResponse
 from dcicflix_shared.logging import correlation_id_var
+from dcicflix_shared.middleware import REQUEST_ID_HEADER
 
 # nginx corta a los 60 s de espera por el upstream: cortar antes permite responder un
 # error con formato en lugar del 504 en HTML de nginx.
