@@ -450,7 +450,7 @@ sequenceDiagram
 | Scripts de `/docker-entrypoint-initdb.d` corren en orden alfabético y montar un archivo adentro de un directorio bind-montado crea un archivo vacío en el host | Usuarios por servicio sin crear, o basura en `dataset/` | Depende del contenido de `dataset/` (D5). Opción preferida: montar `dataset/` en `/dataset` y un directorio propio en initdb que ejecute los scripts de la cátedra y luego cree usuarios |
 | RabbitMQ sin `hostname` fijo | En el warm start desaparecen colas y mensajes (el nodo cambia de nombre) | `hostname: rabbitmq` |
 | Se publica un evento antes de que exista la cola del consumidor | Evento perdido en el cold start | `declare_topology()` en `shared/messaging.py`, llamado por **todos** los servicios al arrancar (idempotente) |
-| nginx resuelve los upstreams al iniciar | `host not found in upstream` o IP vieja si el gateway se recrea | `depends_on` healthy + `resolver 127.0.0.11 valid=10s` con variable en `proxy_pass` |
+| nginx resuelve los upstreams al iniciar | `host not found in upstream` o IP vieja si el gateway se recrea | `resolver 127.0.0.11 valid=10s` con variable en `proxy_pass`; así el frontend puede arrancar sin esperar a que el gateway esté sano |
 | `mongo:8.x` en un host con kernel Linux >= 6.19 (por ejemplo Ubuntu 26.04) | `mongod` aborta al iniciar con "known incompatibility" (SERVER-121912) y no levanta nada | Fijar `mongo:7.0.48` en compose y CI; subir a 8.x solo cuando MongoDB publique la corrección |
 | Imágenes `python:*-slim` sin `curl` | Healthcheck roto | Healthcheck con `python -c` (ver esqueleto) |
 | `$` en `docker-compose.yml` | Error de interpolación | Escapar como `$$` |
@@ -1001,7 +1001,7 @@ Se ejecuta completo en M3 y de nuevo el 07/12, siempre sobre un `git clone` limp
 - [ ] `docker compose up --build` levanta todo sin ningún paso manual. Tiempo de cold start medido: ___ min.
 - [ ] Durante `CURATING`: catálogo, carátulas, sinopsis y reseñas previas navegables; banner visible; recomendaciones y votos bloqueados en la UI **y** en la API (`503 CATALOG_NOT_READY`).
 - [ ] Al terminar la curación, la UI se desbloquea sola, sin recargar.
-- [ ] Warm start (`docker compose down` + `up`): `READY` en menos de 10 s; el log del curator dice que no reprocesa. *(con el esqueleto de M0 el warm start mide 23 s; ver `LIMITACIONES.md`)*
+- [ ] Warm start (`docker compose down` + `up`): `READY` en menos de 10 s; el log del curator dice que no reprocesa. *(8,5 s en la máquina de desarrollo; falta medirlo en el clon limpio. Ver `LIMITACIONES.md`)*
 - [ ] `docker compose down -v` + `up` vuelve a un cold start completo.
 - [x] `check_network_isolation.sh` pasa: el frontend no resuelve ni alcanza `mongo`.
 - [ ] `bench_latency.py`: p95 < 100 ms en recomendaciones y similares, medido a través de nginx.

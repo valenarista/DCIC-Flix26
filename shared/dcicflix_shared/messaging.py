@@ -20,11 +20,17 @@ PUBLISH_TIMEOUT = 5.0
 
 async def connect_broker(url: str) -> AbstractRobustConnection:
     """`connect_robust` reconecta solo si RabbitMQ se reinicia, pero la primera conexión
-    falla si el broker todavía no está aceptando: de ahí el reintento."""
+    falla si el broker todavía no está aceptando: de ahí el reintento.
+
+    Los servicios arrancan sin esperar a que el broker esté sano (docker-compose.yml): se
+    reintenta cada 1 s como máximo para conectar apenas abre, durante hasta 2 minutos para
+    cubrir un cold start lento."""
     return await retry_with_backoff(
         lambda: aio_pika.connect_robust(url),
         description="RabbitMQ",
         retry_on=(AMQPConnectionError, OSError),
+        attempts=120,
+        max_delay=1.0,
     )
 
 
