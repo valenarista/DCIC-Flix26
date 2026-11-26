@@ -95,7 +95,7 @@ flowchart LR
 
 **Por qué el frontend no llega a Mongo.** El DNS de Docker solo resuelve contenedores con los que se comparte al menos una red. `frontend` está únicamente en `edge_net` y `mongo` únicamente en `data_net`, así que el nombre `mongo` no resuelve y tampoco hay ruta hacia su IP. Toda consulta pasa por el gateway. Las redes internas (`internal: true`) además no tienen salida a internet: el único contenedor que sale es `ollama`, y solo para bajar el modelo.
 
-**Segunda capa, en Mongo.** Cada servicio se conecta con su propio usuario (`infra/mongo/initdb/02-create-users.sh`). El gateway solo tiene permisos de lectura, y el dataset crudo lo pueden leer únicamente el gateway y el curator. El resto tiene escritura sobre la base limpia; que cada uno escriba solo sus colecciones es una convención, no un permiso (ver `LIMITACIONES.md`).
+**Segunda capa, en Mongo.** Cada servicio se conecta con su propio usuario (`infra/mongo/initdb/02-create-users.sh`). El gateway solo lee, y el dataset crudo lo pueden leer únicamente el gateway y el curator. `ingest-worker`, `recommender` y `assistant` tienen un rol con acceso solo a las colecciones que usan; por ejemplo, el recommender lee `movies` y `reviews` y solo escribe `system_state`. El curator, dueño del catálogo, escribe la base limpia completa porque publica renombrando colecciones.
 
 **Verificación.** `scripts/check_network_isolation.sh` prueba desde el contenedor del frontend que `mongo` no resuelve, que `mongo:27017` no es alcanzable ni por nombre ni por IP, y que el gateway sí responde.
 
