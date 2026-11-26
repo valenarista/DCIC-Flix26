@@ -8,11 +8,12 @@ Cosas que el hito M0 deja a propósito o que no cumple todavía. No bloquean el 
 - **Qué se sabe:** Mongo tarda unos 7 s en estar sano en warm start y los servicios Python esperan por `depends_on` en cadena (mongo y rabbitmq, después los servicios, después el gateway y el frontend). No se midió cuánto aporta cada tramo.
 - **A analizar:** medir el tiempo por servicio, evaluar el `start_period` y el `interval` de los healthchecks, y paralelizar el arranque donde la dependencia no sea real. Se mide de nuevo en M3, cuando el recommender cargue artefactos.
 
-## Roles de Mongo por base, no por colección
+## Roles de Mongo por colección: resuelto
 
-- **Qué pasa:** `recommender` y `assistant` tienen el rol built-in `readWrite` sobre toda la base `dcicflix`, así que técnicamente podrían escribir en colecciones que no son suyas. Lo mismo vale para `ingest` y `curator` sobre sus bases. La separación de escritores por sección de `system_state` se respeta por convención, no por permisos.
-- **Por qué quedó así:** los roles built-in se crean en el initdb sin lógica extra y el aislamiento de redes ya impide que cualquier servicio externo llegue a Mongo.
-- **A analizar:** roles custom con privilegios por colección (por ejemplo `recommender` solo sobre `recommender_*` y `system_state`). Conviene hacerlo cuando cada servicio tenga definidas las colecciones que usa, en M1 o M2.
+- **Qué pasaba:** `ingest`, `recommender` y `assistant` tenían `readWrite` sobre toda la base `dcicflix`; que cada uno escribiera solo sus colecciones era una convención.
+- **Qué se hizo:** `02-create-users.sh` crea un rol por servicio con acceso solo a lo que usa: `ingest` escribe `reviews` e `interaction_log` y lee `movies` y `system_state`; `recommender` lee `movies` y `reviews` y escribe `system_state`; `assistant` solo usa `llm_cache`. El gateway sigue con lectura.
+- **Excepción:** el curator conserva `readWrite` sobre la base, porque publica renombrando colecciones y `renameCollectionSameDB` solo se otorga sobre la base entera.
+- **Alcance:** los usuarios se crean en el initdb, así que el cambio vale desde el próximo cold start (`docker compose down -v`).
 
 ## Votos que llegan durante una curación nueva
 
