@@ -132,10 +132,11 @@ Garantías para no perder votos:
 - **Colas durables.** Son colas quorum, y RabbitMQ tiene `hostname` fijo y volumen propio: los mensajes sobreviven a un reinicio.
 - **Ack manual.** El worker hace ack después de escribir en Mongo y de publicar `interaction.persisted`. Si muere antes, el broker reentrega.
 - **Escritura idempotente.** El upsert es por `(user_id, movie_id)`: una reentrega no duplica la reseña y un mensaje viejo no pisa un voto más nuevo.
-- **DLQ.** Los mensajes inválidos van directo a la DLQ; los errores transitorios, como Mongo caído, se reintentan hasta 5 entregas.
+- **DLQ.** Los mensajes inválidos van directo a la DLQ; los errores transitorios, como Mongo caído, se reintentan hasta 5 entregas. El worker revisa la DLQ cada minuto y avisa en el log cuando recibe mensajes.
+- **Reconexión.** Si RabbitMQ se reinicia, los servicios reconectan y vuelven a suscribirse a sus colas solos. El worker tiene healthcheck: actualiza un archivo de heartbeat mientras está conectado al broker.
 - **Curación en curso.** Mientras corre una curación, el worker retiene los votos y los procesa al terminar, para que no se pierdan con el reemplazo del catálogo.
 
-`scripts/resilience_test.py` lo prueba de punta a punta: con el `ingest-worker` detenido envía 50 votos, reinicia RabbitMQ con ellos en cola, relanza el worker y comprueba que quedan los 50 persistidos, sin duplicados ni mensajes en la DLQ.
+`scripts/resilience_test.py` lo prueba de punta a punta: con el `ingest-worker` detenido envía 50 votos, reinicia RabbitMQ con ellos en cola, relanza el worker y comprueba que quedan los 50 persistidos, sin duplicados ni mensajes en la DLQ. Después reinicia RabbitMQ con el worker corriendo y comprueba que los votos siguientes también se persisten.
 
 ## Verificación
 
