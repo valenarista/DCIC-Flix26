@@ -209,3 +209,15 @@ def test_curation_imputes_missing_ratings_before_publishing():
     assert audit_run["imputation"]["stars"] == [0, 0, 0, 0, 1]
     assert audit_run["postconditions"]["detectors"]["L01"] == 0
     assert state(db)["curation"]["progress"] is None
+
+
+def test_curation_logs_the_imputation_progress(caplog):
+    unrated = review(oid(1), user_id="usr_0002", rating=None, comment="Loved every minute.")
+    db = FakeDatabase()
+    raw = FakeDatabase(movies=[movie(1)], reviews=[unrated])
+
+    with caplog.at_level("INFO", logger="app.curation"):
+        asyncio.run(curate(db, raw, NOW, Imputer(FakeLlm(default=5), 1)))
+
+    progress = [r.getMessage() for r in caplog.records if "imputation progress" in r.getMessage()]
+    assert progress == ["imputation progress: 0/1 texts", "imputation progress: 1/1 texts"]

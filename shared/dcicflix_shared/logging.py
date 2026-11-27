@@ -46,6 +46,9 @@ def setup_logging(service: str, level: str) -> None:
         uvicorn_logger = logging.getLogger(name)
         uvicorn_logger.handlers.clear()
         uvicorn_logger.propagate = True
+    # httpx loguea cada request como INFO: en un cold start eran ~940 de las ~950 líneas del
+    # curator, una por inferencia, y tapaban el progreso. Los fallos los loguea quien llama.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
     transport_logger = logging.getLogger("aiormq.connection")
     if not any(isinstance(f, _DropTransportErrors) for f in transport_logger.filters):
         transport_logger.addFilter(_DropTransportErrors())

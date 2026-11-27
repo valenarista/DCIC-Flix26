@@ -179,6 +179,29 @@ async def test_poll_notices_changes_that_have_no_event():
         await hub.stop()
 
 
+async def test_degraded_polls_faster_until_the_recommender_answers():
+    calls = {"responds": False}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not calls["responds"]:
+            raise httpx.ConnectError("refused", request=request)
+        return httpx.Response(200)
+
+    client = httpx.AsyncClient(
+        base_url="http://recommender", transport=httpx.MockTransport(handler)
+    )
+    hub = StatusHub(FakeDatabase(READY), client, poll_interval_s=60, degraded_poll_interval_s=0.01)
+    await hub.start(FakeChannel())
+    try:
+        async with hub.subscribe() as updates:
+            assert updates.get_nowait().phase is Phase.DEGRADED
+            calls["responds"] = True
+            status = await asyncio.wait_for(updates.get(), 1)
+        assert status.phase is Phase.READY
+    finally:
+        await hub.stop()
+
+
 async def test_refresh_failure_keeps_the_last_status_and_the_loop_alive():
     db = FakeDatabase(CURATING)
     hub = StatusHub(db, recommender(), poll_interval_s=0.01)

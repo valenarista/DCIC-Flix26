@@ -21,6 +21,10 @@ from dcicflix_shared.state import read_state
 # Respaldo por si se pierde un evento (broker reiniciado, cola recreada) y única forma de
 # notar que el recomendador dejó de responder: eso no genera ningún evento.
 POLL_INTERVAL_S = 5.0
+# En un warm start el gateway arranca antes de que el recomendador abra el puerto y el
+# `ready` de `system_state` es de la corrida anterior: con el sondeo de 5 s la interfaz
+# mostraba "El recomendador no responde" ~6 s en cada arranque.
+DEGRADED_POLL_INTERVAL_S = 1.0
 EVENT_KEYS = ("catalog.#", "curation.#", "recommender.#")
 
 logger = logging.getLogger(__name__)
@@ -33,10 +37,12 @@ class StatusHub:
         recommender: httpx.AsyncClient,
         *,
         poll_interval_s: float = POLL_INTERVAL_S,
+        degraded_poll_interval_s: float = DEGRADED_POLL_INTERVAL_S,
     ) -> None:
         self._db = db
         self._recommender = recommender
         self._poll_interval_s = poll_interval_s
+        self._degraded_poll_interval_s = degraded_poll_interval_s
         self._wake = asyncio.Event()
         self._subscribers: set[asyncio.Queue[StatusResponse]] = set()
         self._task: asyncio.Task[None] | None = None
@@ -65,13 +71,18 @@ class StatusHub:
     async def _run(self) -> None:
         while True:
             with suppress(TimeoutError):
-                await asyncio.wait_for(self._wake.wait(), self._poll_interval_s)
+                await asyncio.wait_for(self._wake.wait(), self._interval())
             self._wake.clear()
             try:
                 await self.refresh()
             except Exception:
                 # Mongo caído un rato no debe matar el hilo: se sigue mostrando el último estado.
                 logger.warning("status refresh failed", exc_info=True)
+
+    def _interval(self) -> float:
+        if self.current is not None and self.current.phase is Phase.DEGRADED:
+            return self._degraded_poll_interval_s
+        return self._poll_interval_s
 
     async def refresh(self) -> StatusResponse:
         state = await read_state(self._db)
