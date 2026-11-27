@@ -1,4 +1,5 @@
 import { Link, Outlet } from "react-router";
+import { ChatWidget } from "../features/chat/ChatWidget";
 import { SearchBox } from "./SearchBox";
 import { StatusBanner } from "./StatusBanner";
 import { UserSelect } from "./UserSelect";
@@ -25,6 +26,7 @@ export function Layout() {
       <main id="contenido" className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6">
         <Outlet />
       </main>
+      <ChatWidget />
     </>
   );
 }
