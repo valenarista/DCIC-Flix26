@@ -56,6 +56,9 @@ export interface RuleRow {
   flagged: number;
   /** Lo que los mismos detectores encuentran en el catálogo ya tratado. */
   after: number;
+  /** Detectadas en el crudo que otra regla eliminó antes de que esta las tratara: R08 y R03
+   * borran reseñas antes del remapeo de R02 o de marcar las fechas de R07 (PLAN.md §6.1). */
+  removedEarlier: number;
   actions: [AuditAction, number][];
 }
 
@@ -82,14 +85,18 @@ export function ruleRows(run: AuditRun): RuleRow[] {
       const counts = run.corrections[rule] ?? {};
       const actions = Object.entries(counts) as [AuditAction, number][];
       const flagged = counts.flagged ?? 0;
+      const fixed = actions.reduce((sum, [action, n]) => sum + (action === "flagged" ? 0 : n), 0);
+      const before = run.diagnosis[rule] ?? 0;
       return {
         rule,
         label: RULES[rule]?.label ?? rule,
         entity: RULES[rule]?.entity ?? null,
-        before: run.diagnosis[rule] ?? 0,
-        fixed: actions.reduce((sum, [action, n]) => sum + (action === "flagged" ? 0 : n), 0),
+        before,
+        fixed,
         flagged,
         after: detectors[rule] ?? 0,
+        // L01 trata más de lo que detectó (también recibe lo que R06 deja en null): no resta.
+        removedEarlier: Math.max(0, before - fixed - flagged),
         actions,
       };
     });

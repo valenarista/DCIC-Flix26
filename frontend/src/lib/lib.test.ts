@@ -179,6 +179,17 @@ describe("auditoría", () => {
     expect([r07.fixed, r07.flagged, r07.entity]).toEqual([0, 25, "review"]);
   });
 
+  it("cuenta las detectadas que otra regla eliminó antes, sin restar en L01", () => {
+    const withDeletions: AuditRun = {
+      ...run,
+      diagnosis: { ...run.diagnosis, R02: 2330 },
+      corrections: { ...run.corrections, R02: { remapped: 2307 }, L01: { imputed: 2130 } },
+    };
+    const rows = ruleRows(withDeletions);
+    const removed = (rule: string) => rows.find((row) => row.rule === rule)!.removedEarlier;
+    expect([removed("R02"), removed("L01"), removed("M01"), removed("R07")]).toEqual([23, 0, 0, 0]);
+  });
+
   it("formatea duraciones y porcentajes", () => {
     expect(runSeconds(run)).toBe(1530);
     expect(formatSeconds(1530)).toBe("25 min 30 s");
