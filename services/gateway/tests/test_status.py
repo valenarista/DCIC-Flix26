@@ -36,6 +36,15 @@ def test_curating_message_includes_progress():
     assert status.curation.progress == pytest.approx(0.65)
 
 
+def test_failed_curation_says_it_resumes_instead_of_showing_stale_progress():
+    state = make_state(
+        curation={"status": "failed", "progress": Progress(done=172, total=842)},
+    )
+    status = build_status(state)
+    assert status.phase is Phase.CURATING
+    assert status.message == "La curación se interrumpió y se reanuda sola en unos segundos"
+
+
 def test_curation_done_without_trained_model_is_indexing():
     state = make_state(curation={"status": "done"}, active="clean", version="cur-1")
     status = build_status(state)

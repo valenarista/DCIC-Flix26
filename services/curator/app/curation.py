@@ -95,6 +95,9 @@ async def curate(
 
         async def progress(done: int, total: int) -> None:
             await update_state(db, "curation", progress=Progress(done=done, total=total))
+            # L01 tarda ~25 min: sin esto, quien mira `docker compose logs` no ve avance.
+            if done == total or done % max(total // 10, 1) == 0:
+                logger.info("imputation progress: %d/%d texts", done, total)
 
         reviews, run.record.imputation = await run.step(
             "imputation", lambda: imputer.run(reviews, audit, progress)

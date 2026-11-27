@@ -8,6 +8,7 @@ Cosas que el hito M0 deja a propósito o que no cumple todavía. No bloquean el 
 - **Qué se hizo:** `start_interval: 1s` en todos los healthchecks; healthcheck de RabbitMQ por puerto en lugar de `rabbitmq-diagnostics` (3 ms contra ~0,5 s por chequeo); los servicios Python dependen de `rabbitmq` con `service_started` y `connect_broker` reintenta cada 1 s; el frontend depende del gateway con `service_started` (nginx ya lo resuelve en cada request).
 - **Medición:** `READY` a los 8,5 s en tres corridas seguidas, en la máquina de desarrollo. Falta repetirla en el clon limpio de M3.
 - **Efecto visible:** durante el warm start los servicios loguean 3 o 4 advertencias de reintento hacia RabbitMQ hasta que abre el puerto.
+- **DEGRADED al arrancar (resuelto):** el gateway arranca antes de que el recommender abra su puerto, y el `ready` de `system_state` es de la corrida anterior. En 2 de 3 warm starts el sondeo fallaba y la interfaz mostraba "El recomendador no responde" durante ~6,5 s, hasta el siguiente sondeo de 5 s. Mientras está en DEGRADED el gateway ahora sondea cada 1 s: en tres corridas seguidas llegó a `READY` en 8,3–9,3 s, sin pasar por DEGRADED.
 
 ## Roles de Mongo por colección: resuelto
 
@@ -21,4 +22,3 @@ Cosas que el hito M0 deja a propósito o que no cumple todavía. No bloquean el 
 - **Qué pasaba:** cuando sube `RULES_VERSION`, el curator lee las reseñas `source: user` de `reviews` justo antes del rename y las pasa al catálogo nuevo. Un voto que el `ingest-worker` escribiera entre esa lectura y el rename se perdía, aunque `interaction_log` dijera `persisted`.
 - **Qué se hizo:** mientras `curation.status=running`, el worker retiene los mensajes sin ack y consulta `system_state` cada 2 s; cuando la curación termina (o falla), los procesa. El gateway ya rechaza votos nuevos en `CURATING`, así que solo esperan los que estaban en la cola. Verificado contra el stack forzando `running` en `system_state`: los votos quedan `pending` y pasan a `persisted` al volver a `done`.
 - **Límite:** RabbitMQ cierra el canal si un mensaje queda sin ack más de `consumer_timeout` (30 min por defecto). Una curación nueva tarda segundos con la caché del LLM, pero si alguna superara los 30 min, los mensajes retenidos se reentregan (suma una entrega contra `x-delivery-limit: 5`) y el canal robusto reconecta.
-

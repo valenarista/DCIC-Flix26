@@ -76,6 +76,10 @@ def build_message(phase: Phase, state: SystemState) -> str:
         return "El recomendador no responde: se muestran las películas más populares"
     if phase is Phase.INDEXING:
         return "Entrenando el motor de recomendaciones"
+    if state.curation.status == "failed":
+        # El curator se relanza solo (`restart: on-failure`) y retoma desde la caché del LLM:
+        # con el progreso viejo, el banner parecía avanzar mientras Ollama estaba caído.
+        return "La curación se interrumpió y se reanuda sola en unos segundos"
     progress = state.curation.progress
     if progress and progress.total:
         return f"Curando el catálogo ({progress.done}/{progress.total})"

@@ -12,9 +12,11 @@ docker compose up --build
 
 La interfaz queda en <http://localhost:8080>.
 
-- **Primer arranque (cold start):** carga el dataset en Mongo, descarga el modelo del LLM (`llama3.2:3b`, ~2 GB) y corre la curación completa. Mientras tanto el catálogo se puede navegar y un banner muestra el progreso. Las recomendaciones y los votos se habilitan solos al terminar, sin recargar la página.
-- **Arranques siguientes (warm start):** con los volúmenes ya creados no se repite nada. El sistema llega a `READY` en unos 8,5 s.
+- **Primer arranque (cold start):** carga el dataset en Mongo, descarga el modelo del LLM (`llama3.2:3b`, ~2 GB) y corre la curación completa. Mientras tanto el catálogo se puede navegar y un banner muestra el progreso. Las recomendaciones y los votos se habilitan solos al terminar, sin recargar la página. En la máquina de desarrollo (Ryzen 7 5700 de 8 núcleos, sin GPU) llegó a `READY` en **27,4 min**: ~1 min para cargar el dataset y descargar el modelo, 25,5 min de imputación con el LLM y 45 s de entrenamiento del recomendador. Con menos núcleos tarda más, porque la imputación corre en CPU.
+- **Arranques siguientes (warm start):** con los volúmenes ya creados no se repite nada. El sistema llega a `READY` en 8 a 9 s.
 - **Volver al estado inicial:** `docker compose down -v` borra los volúmenes; el próximo `up` es un cold start completo.
+
+Memoria: con todo levantado y el modelo cargado, el sistema ocupa ~5,9 GiB (4,7 GiB son de Ollama). Conviene darle a Docker al menos 8 GB.
 
 Variables opcionales (copiar `.env.example` a `.env`): `FRONTEND_PORT` cambia el puerto publicado, `LLM_MODEL` el modelo y `LLM_CONCURRENCY` los pedidos en paralelo a Ollama.
 

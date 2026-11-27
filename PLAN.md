@@ -918,7 +918,7 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 - [x] **M2** L01 con few-shot, progreso y reanudación; calibración con métricas. *(una inferencia por texto normalizado: 842 textos para 2.130 reseñas, 25 min en CPU con concurrencia 2. Calibración: 86 % exacta y 100 % con ±1; el acuerdo con la plantilla de los 838 textos repetidos da lo mismo. Ver la actualización del ADR 0001)*
 - [x] **M2** Router `audit` en el gateway + página `/audit` completa. *(`/summary` devuelve el `AuditRun` del catálogo publicado y `/events` filtra por regla, entidad, acción y prefijo de id; antes de la primera publicación los dos responden 404 `AUDIT_NOT_READY`. La página muestra el progreso en vivo durante `CURATING` y, mientras tanto, la última corrida publicada)*
 - [x] **M2** Módulo `translate` del assistant + toggle y selector de idioma en la UI. *(un pedido por texto con a lo sumo 3 en vuelo, así cada sinopsis o reseña aparece apenas llega; la ficha de *The Godfather* tarda ~55 s la primera vez y ~0,1 s desde `llm_cache`. El selector global se recuerda entre visitas y el toggle de la ficha alterna con el original; en `CURATING` los dos quedan deshabilitados)*
-- [ ] **M3** Medir tiempo de cold start, pulir casos borde, sección del README.
+- [x] **M3** Medir tiempo de cold start, pulir casos borde, sección del README. *(cold start de 27,4 min hasta `READY` en la máquina de desarrollo, 25,5 de ellos en L01. Con Ollama apagado 107 s en medio de L01, el curator se relanzó 9 veces y retomó desde `llm_cache` (+54 s en total). Casos borde corregidos: DEGRADED de ~6 s en el warm start, banner con progreso viejo mientras la curación está caída y el log del curator sin avance de L01 y lleno de requests de httpx. README: #41)*
 
 #### Integrante B — Recomendación y chat (`Arista`)
 
@@ -998,15 +998,15 @@ Si en la revisión de un hito alguien viene muy atrasado, se reasignan tareas de
 
 Se ejecuta completo en M3 y de nuevo el 07/12, siempre sobre un `git clone` limpio, sin `.env` y sin imágenes en caché.
 
-- [ ] `docker compose up --build` levanta todo sin ningún paso manual. Tiempo de cold start medido: ___ min.
+- [ ] `docker compose up --build` levanta todo sin ningún paso manual. Tiempo de cold start medido: ___ min. *(27,4 min en la máquina de desarrollo; falta en el clon limpio)*
 - [ ] Durante `CURATING`: catálogo, carátulas, sinopsis y reseñas previas navegables; banner visible; recomendaciones y votos bloqueados en la UI **y** en la API (`503 CATALOG_NOT_READY`).
 - [ ] Al terminar la curación, la UI se desbloquea sola, sin recargar.
-- [ ] Warm start (`docker compose down` + `up`): `READY` en menos de 10 s; el log del curator dice que no reprocesa. *(8,5 s en la máquina de desarrollo; falta medirlo en el clon limpio. Ver `LIMITACIONES.md`)*
+- [ ] Warm start (`docker compose down` + `up`): `READY` en menos de 10 s; el log del curator dice que no reprocesa. *(8,3–9,3 s en la máquina de desarrollo, tres corridas seguidas y sin pasar por DEGRADED; falta medirlo en el clon limpio. Ver `LIMITACIONES.md`)*
 - [ ] `docker compose down -v` + `up` vuelve a un cold start completo.
 - [x] `check_network_isolation.sh` pasa: el frontend no resuelve ni alcanza `mongo`.
-- [ ] `bench_latency.py`: p95 < 100 ms en recomendaciones y similares, medido a través de nginx.
+- [ ] `bench_latency.py`: p95 < 100 ms en recomendaciones y similares, medido a través de nginx. *(5,2 y 6,5 ms después del cold start, en la máquina de desarrollo)*
 - [x] Resiliencia: con `ingest-worker` detenido se envían 50 votos; al relanzarlo hay 50 persistidos. Reiniciar `rabbitmq` con mensajes en cola no pierde ninguno. *(`scripts/resilience_test.py`)*
-- [ ] Integridad: 0 reseñas huérfanas, 0 duplicados `(user_id, movie_id)`, todos los tipos y rangos válidos (postcondiciones en `/audit`).
+- [ ] Integridad: 0 reseñas huérfanas, 0 duplicados `(user_id, movie_id)`, todos los tipos y rangos válidos (postcondiciones en `/audit`). *(0, 0 y 0 sin clasificar en los dos cold starts de la máquina de desarrollo)*
 - [ ] `/audit` accesible por URL directa, sin enlace en la navegación, con métricas macro y detalle.
 - [ ] README con todas las secciones que pide el enunciado (§9 del enunciado).
 - [ ] Limpieza de código: sin `TODO`, prints ni `console.log` olvidados; `deptry` y `knip` sin hallazgos; todas las imágenes con versión fijada.
