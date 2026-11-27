@@ -24,9 +24,10 @@ export function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
   return request(path, { signal, headers: { Accept: "application/json" } });
 }
 
-export function postJson<T>(path: string, body: unknown): Promise<T> {
+export function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
   return request(path, {
     method: "POST",
+    signal,
     headers: { Accept: "application/json", "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
