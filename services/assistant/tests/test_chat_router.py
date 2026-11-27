@@ -40,7 +40,10 @@ class _FakeSseStream(httpx.AsyncByteStream):
     async def __aiter__(self) -> AsyncIterator[bytes]:
         for index, token in enumerate(self._tokens):
             if self._delay_s:
-                await asyncio.sleep(self._delay_s)
+                # conftest.no_backoff parchea asyncio.sleep: call_later espera tiempo real.
+                gate = asyncio.Event()
+                asyncio.get_running_loop().call_later(self._delay_s, gate.set)
+                await gate.wait()
             if self._fail_after is not None and index == self._fail_after:
                 raise httpx.ReadError("dropped")
             yield _sse_chunk(token)

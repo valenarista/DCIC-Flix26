@@ -169,9 +169,7 @@ def _match_condition(value: object, cond: object) -> bool:
             return isinstance(value, str) and bool(pattern.search(value))
         if "$gte" in cond and (value is None or value < cond["$gte"]):
             return False
-        if "$lte" in cond and (value is None or value > cond["$lte"]):
-            return False
-        return True
+        return not ("$lte" in cond and (value is None or value > cond["$lte"]))
     if isinstance(value, list):
         return cond in value
     return value == cond
