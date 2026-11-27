@@ -1,40 +1,23 @@
 """Proxy de `POST /api/translate` hacia el assistant (PLAN.md §5.1 y §8)."""
 
 import logging
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 
 import httpx
-from fastapi import APIRouter, Depends, FastAPI, Request
+from fastapi import APIRouter, Depends, Request
 from pydantic import ValidationError
 
-from app.config import Settings
 from app.errors import ApiError
 from app.gating import RETRY_AFTER_SECONDS, require_feature
 from dcicflix_shared.contracts.assistant import TranslateRequest, TranslateResponse
 from dcicflix_shared.logging import correlation_id_var
 from dcicflix_shared.middleware import REQUEST_ID_HEADER
 
-# nginx corta a los 60 s de espera por el upstream: cortar antes permite responder un
-# error con formato en lugar del 504 en HTML de nginx.
-ASSISTANT_TIMEOUT = httpx.Timeout(55.0, connect=0.5)
 # El assistant responde 503 si Ollama no está y 502 si el modelo rechazó el pedido:
 # esos errores ya tienen el formato de la API y se pasan tal cual.
 FORWARDED_STATUSES = {502, 503}
 
 logger = logging.getLogger(__name__)
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    async with httpx.AsyncClient(
-        base_url=Settings().assistant_url, timeout=ASSISTANT_TIMEOUT
-    ) as client:
-        app.state.assistant_client = client
-        yield
-
-
-router = APIRouter(prefix="/api", tags=["assistant"], lifespan=lifespan)
+router = APIRouter(prefix="/api", tags=["assistant"])
 
 
 def _forwarded_error(response: httpx.Response) -> ApiError | None:

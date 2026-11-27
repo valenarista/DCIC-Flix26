@@ -147,6 +147,7 @@ services:
       MONGO_URI: mongodb://assistant:${MONGO_ASSISTANT_PASSWORD:-assistant}@mongo:27017/?authSource=admin
       LLM_MODEL: ${LLM_MODEL:-llama3.2:3b}
       LLM_CONCURRENCY: ${LLM_CONCURRENCY:-2}
+      RECOMMENDER_URL: http://recommender:8000
     networks: [data_net, svc_net, llm_net]
     depends_on:
       mongo: { condition: service_healthy }
