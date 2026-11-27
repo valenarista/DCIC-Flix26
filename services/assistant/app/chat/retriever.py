@@ -77,10 +77,7 @@ def doc_to_candidate(
 
 def _has_strict_filters(intent: ChatIntent) -> bool:
     return bool(
-        intent.genres
-        or intent.year_from is not None
-        or intent.year_to is not None
-        or intent.people
+        intent.genres or intent.year_from is not None or intent.year_to is not None or intent.people
     )
 
 
