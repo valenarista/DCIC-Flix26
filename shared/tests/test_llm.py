@@ -1,5 +1,7 @@
 import asyncio
+import contextlib
 import json
+from collections.abc import AsyncIterator
 
 import httpx
 import pytest
@@ -11,6 +13,7 @@ from dcicflix_shared.llm import (
     LlmClient,
     LlmError,
     LlmInvalidResponseError,
+    LlmMessage,
     LlmUnavailableError,
     cache_key,
 )
@@ -232,3 +235,158 @@ async def test_api_key_is_sent_as_bearer_token():
         assert str(client._http.base_url) == "https://llm.example"
     finally:
         await client.aclose()
+
+
+STREAM_MESSAGES: list[LlmMessage] = [
+    {"role": "system", "content": "You are a movie assistant."},
+    {"role": "user", "content": "Recommend a sci-fi movie."},
+]
+
+
+def sse_delta(content: str | None = None, **extra: object) -> bytes:
+    delta = {} if content is None else {"content": content}
+    delta.update(extra)
+    payload = json.dumps({"choices": [{"index": 0, "delta": delta}]})
+    return f"data: {payload}\n\n".encode()
+
+
+class FakeStream(httpx.AsyncByteStream):
+    def __init__(
+        self,
+        chunks: list[bytes],
+        *,
+        gate: asyncio.Event | None = None,
+        error_after: int | None = None,
+    ) -> None:
+        self._chunks = chunks
+        self._gate = gate
+        self._error_after = error_after
+        self.closed = False
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for index, chunk in enumerate(self._chunks):
+            if self._error_after is not None and index == self._error_after:
+                raise httpx.ReadError("connection dropped")
+            if self._gate is not None:
+                await self._gate.wait()
+            yield chunk
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+async def test_stream_yields_deltas_and_sends_stream_payload():
+    stream = FakeStream(
+        [
+            b": keepalive\n\n",
+            sse_delta("", role="assistant"),
+            sse_delta("Te recomiendo"),
+            sse_delta(" "),
+            sse_delta("The Matrix."),
+            b'data: {"choices": []}\n\n',
+            b"data: [DONE]\n\n",
+            sse_delta("ignored after done"),
+        ]
+    )
+    client, requests = make_client([httpx.Response(200, stream=stream)])
+    tokens = client.stream(STREAM_MESSAGES, temperature=0.2, max_tokens=512)
+    chunks = [chunk async for chunk in tokens]
+
+    assert chunks == ["Te recomiendo", " ", "The Matrix."]
+    assert stream.closed
+    assert requests == [
+        {
+            "model": "llama3.2:3b",
+            "temperature": 0.2,
+            "messages": STREAM_MESSAGES,
+            "stream": True,
+            "max_tokens": 512,
+        }
+    ]
+
+
+async def test_stream_retries_server_errors_before_first_token():
+    stream = FakeStream([sse_delta("Hola"), b"data: [DONE]\n\n"])
+    client, requests = make_client([httpx.Response(503), httpx.Response(200, stream=stream)])
+
+    chunks = [chunk async for chunk in client.stream(STREAM_MESSAGES)]
+
+    assert chunks == ["Hola"]
+    assert len(requests) == 2
+    assert stream.closed
+
+
+async def test_stream_persistent_server_errors_raise_unavailable():
+    client, requests = make_client([httpx.Response(502)] * llm.TRANSPORT_ATTEMPTS)
+    with pytest.raises(LlmUnavailableError):
+        async for _ in client.stream(STREAM_MESSAGES):
+            pass
+    assert len(requests) == llm.TRANSPORT_ATTEMPTS
+
+
+async def test_stream_client_errors_are_not_retried():
+    client, requests = make_client([httpx.Response(404, text="model not found")])
+    with pytest.raises(LlmError, match="404"):
+        async for _ in client.stream(STREAM_MESSAGES):
+            pass
+    assert len(requests) == 1
+
+
+async def test_stream_mid_stream_transport_error_raises_unavailable_and_closes():
+    stream = FakeStream([sse_delta("Parcial"), sse_delta("...")], error_after=1)
+    client, _ = make_client([httpx.Response(200, stream=stream)])
+    received: list[str] = []
+
+    with pytest.raises(LlmUnavailableError):
+        async for chunk in client.stream(STREAM_MESSAGES):
+            received.append(chunk)
+
+    assert received == ["Parcial"]
+    assert stream.closed
+
+
+async def test_stream_invalid_chunk_raises_llm_error_and_closes():
+    stream = FakeStream([b"data: not-json\n\n"])
+    client, _ = make_client([httpx.Response(200, stream=stream)])
+
+    with pytest.raises(LlmError, match="unexpected stream shape"):
+        async for _ in client.stream(STREAM_MESSAGES):
+            pass
+
+    assert stream.closed
+
+
+async def test_stream_shares_concurrency_slots_with_complete_and_releases_on_close():
+    started = asyncio.Event()
+    release = asyncio.Event()
+    stream = FakeStream([sse_delta("uno"), sse_delta("dos"), b"data: [DONE]\n\n"], gate=release)
+    complete_started = asyncio.Event()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if body.get("stream"):
+            started.set()
+            return httpx.Response(200, stream=stream)
+        complete_started.set()
+        return chat_response('{"rating": 4, "confidence": 0.9}')
+
+    http = httpx.AsyncClient(base_url="http://ollama", transport=httpx.MockTransport(handler))
+    client = LlmClient(http, "llama3.2:3b", cache=None, max_concurrency=1)
+
+    async def consume_first() -> str:
+        async with contextlib.aclosing(client.stream(STREAM_MESSAGES)) as tokens:
+            async for token in tokens:
+                return token
+        raise AssertionError("stream ended early")
+
+    stream_task = asyncio.create_task(consume_first())
+    await asyncio.wait_for(started.wait(), timeout=1)
+    complete_task = asyncio.create_task(client.complete(Rating, **CALL))
+    for _ in range(20):
+        await yield_to_loop(0)
+    assert not complete_started.is_set()
+
+    release.set()
+    assert await stream_task == "uno"
+    assert (await asyncio.wait_for(complete_task, timeout=1)).rating == 4
+    assert stream.closed
