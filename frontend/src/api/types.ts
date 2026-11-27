@@ -156,3 +156,23 @@ export interface AuditEvent {
   evidence: Record<string, unknown> | null;
   ts: string;
 }
+
+export type ChatRole = "user" | "assistant";
+export type ChatStage = "analyzing" | "searching" | "generating";
+
+export interface ChatTurn {
+  role: ChatRole;
+  content: string;
+}
+
+export interface ChatRequest {
+  message: string;
+  history: ChatTurn[];
+  user_id?: string | null;
+}
+
+export type ChatStreamEvent =
+  | { type: "status"; stage: ChatStage }
+  | { type: "token"; text: string }
+  | { type: "done"; movie_ids: string[]; movies: MovieSummary[] }
+  | { type: "error"; code: string; message: string };
