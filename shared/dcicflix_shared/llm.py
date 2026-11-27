@@ -1,20 +1,20 @@
 """Cliente LLM compartido por curator y assistant (PLAN.md §6.3).
 
 Habla la API de chat compatible con OpenAI que expone Ollama, así un proveedor externo
-solo cambia `LLM_BASE_URL` (D2). Pide la salida con el JSON schema del modelo Pydantic,
-la valida, reintenta y guarda en `llm_cache` lo que validó."""
+solo cambia `LLM_BASE_URL` (D2). Pide la salida con el JSON schema del modelo Pydantic (o
+en texto plano), la valida, reintenta y guarda en `llm_cache` lo que validó."""
 
 import asyncio
 import contextlib
 import hashlib
 import json
 import logging
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
 from datetime import UTC, datetime
 from typing import Literal, TypedDict
 
 import httpx
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 from pymongo.asynchronous.collection import AsyncCollection
 from pymongo.asynchronous.database import AsyncDatabase
 
@@ -43,6 +43,12 @@ class LlmInvalidResponseError(LlmError):
 
 class _RetryableStatusError(Exception):
     pass
+
+
+class PlainText(BaseModel):
+    """Respuesta de `complete_text`: así pasa por la misma validación y caché que el JSON."""
+
+    text: str = Field(min_length=1)
 
 
 class LlmMessage(TypedDict):
@@ -120,32 +126,70 @@ class LlmClient:
         system: str,
         user: str,
     ) -> T:
+        response_format = {
+            "type": "json_schema",
+            "json_schema": {
+                "name": response_model.__name__,
+                "schema": response_model.model_json_schema(),
+                "strict": True,
+            },
+        }
+        return await self._complete(
+            response_model,
+            response_model.model_validate_json,
+            task=task,
+            prompt_version=prompt_version,
+            system=system,
+            user=user,
+            response_format=response_format,
+        )
+
+    async def complete_text(self, *, task: str, prompt_version: int, system: str, user: str) -> str:
+        """Para respuestas que son texto para leer (traducciones). Con salida JSON, un
+        modelo chico escribe los acentos como escapes de JSON y a veces con el código
+        equivocado: "favorável" llegaba como "favor«vel" y "começa" como "comeÇa"."""
+        result = await self._complete(
+            PlainText,
+            lambda content: PlainText(text=content.strip()),
+            task=task,
+            prompt_version=prompt_version,
+            system=system,
+            user=user,
+            response_format=None,
+        )
+        return result.text
+
+    async def _complete[T: BaseModel](
+        self,
+        response_model: type[T],
+        parse: Callable[[str], T],
+        *,
+        task: str,
+        prompt_version: int,
+        system: str,
+        user: str,
+        response_format: dict | None,
+    ) -> T:
         key = cache_key(task, self._model, prompt_version, system, user)
         cached = await self._read_cache(key, response_model)
         if cached is not None:
             return cached
 
-        payload = {
+        payload: dict[str, object] = {
             "model": self._model,
             "temperature": 0,
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {
-                    "name": response_model.__name__,
-                    "schema": response_model.model_json_schema(),
-                    "strict": True,
-                },
-            },
         }
+        if response_format is not None:
+            payload["response_format"] = response_format
         for attempt in range(1, INVALID_RESPONSE_RETRIES + 2):
             async with self._slots or contextlib.nullcontext():
                 content = await self._chat(payload)
             try:
-                parsed = response_model.model_validate_json(content)
+                parsed = parse(content)
             except ValidationError as exc:
                 logger.warning(
                     "llm response for %s failed validation (attempt %d/%d): %d errors",
