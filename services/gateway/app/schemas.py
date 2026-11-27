@@ -67,14 +67,3 @@ class RecommendationList(BaseModel):
     items: list[Recommendation]
     fallback: bool
     model_version: str | None = None
-
-
-class ChatTurn(BaseModel):
-    role: Literal["user", "assistant"]
-    content: str
-
-
-class ChatRequest(BaseModel):
-    message: str
-    history: list[ChatTurn] = Field(default=[], max_length=6)
-    user_id: str | None = None

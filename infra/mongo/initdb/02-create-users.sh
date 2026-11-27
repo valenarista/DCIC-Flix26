@@ -26,6 +26,7 @@ const roles = {
     system_state: UPSERT,
   },
   assistantRole: {
+    movies: READ,
     llm_cache: UPSERT,
   },
 };

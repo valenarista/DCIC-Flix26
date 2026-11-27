@@ -12,7 +12,7 @@ Cosas que el hito M0 deja a propósito o que no cumple todavía. No bloquean el 
 ## Roles de Mongo por colección: resuelto
 
 - **Qué pasaba:** `ingest`, `recommender` y `assistant` tenían `readWrite` sobre toda la base `dcicflix`; que cada uno escribiera solo sus colecciones era una convención.
-- **Qué se hizo:** `02-create-users.sh` crea un rol por servicio con acceso solo a lo que usa: `ingest` escribe `reviews` e `interaction_log` y lee `movies` y `system_state`; `recommender` lee `movies` y `reviews` y escribe `system_state`; `assistant` solo usa `llm_cache`. El gateway sigue con lectura.
+- **Qué se hizo:** `02-create-users.sh` crea un rol por servicio con acceso solo a lo que usa: `ingest` escribe `reviews` e `interaction_log` y lee `movies` y `system_state`; `recommender` lee `movies` y `reviews` y escribe `system_state`; `assistant` lee `movies` (para el RAG del chat) y hace upsert en `llm_cache`. El gateway sigue con lectura.
 - **Excepción:** el curator conserva `readWrite` sobre la base, porque publica renombrando colecciones y `renameCollectionSameDB` solo se otorga sobre la base entera.
 - **Alcance:** los usuarios se crean en el initdb, así que el cambio vale desde el próximo cold start (`docker compose down -v`).
 

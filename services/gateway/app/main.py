@@ -26,6 +26,9 @@ from dcicflix_shared.mongo import connect_mongo
 
 # El recomendador responde desde memoria: si tarda más, para el estado es como si no estuviera.
 RECOMMENDER_PROBE_TIMEOUT = httpx.Timeout(1.0, connect=0.5)
+# nginx corta a los 60 s de espera por el upstream: cortar antes permite responder un
+# error con formato en lugar del 504 en HTML de nginx.
+ASSISTANT_TIMEOUT = httpx.Timeout(55.0, connect=0.5)
 
 settings = Settings()
 setup_logging(settings.service_name, settings.log_level)
@@ -43,9 +46,15 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.broker = broker
     app.state.channel = channel
     app.state.cache = TtlCache()
-    async with httpx.AsyncClient(
-        base_url=settings.recommender_url, timeout=RECOMMENDER_PROBE_TIMEOUT
-    ) as recommender:
+    async with (
+        httpx.AsyncClient(
+            base_url=settings.recommender_url, timeout=RECOMMENDER_PROBE_TIMEOUT
+        ) as recommender,
+        httpx.AsyncClient(
+            base_url=settings.assistant_url, timeout=ASSISTANT_TIMEOUT
+        ) as assistant_client,
+    ):
+        app.state.assistant_client = assistant_client
         hub = StatusHub(app.state.db, recommender)
         await hub.start(await open_channel(broker))
         app.state.status_hub = hub
