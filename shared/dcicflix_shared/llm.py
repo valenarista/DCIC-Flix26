@@ -9,7 +9,9 @@ import contextlib
 import hashlib
 import json
 import logging
+from collections.abc import AsyncIterator, Sequence
 from datetime import UTC, datetime
+from typing import Literal, TypedDict
 
 import httpx
 from pydantic import BaseModel, ValidationError
@@ -41,6 +43,26 @@ class LlmInvalidResponseError(LlmError):
 
 class _RetryableStatusError(Exception):
     pass
+
+
+class LlmMessage(TypedDict):
+    role: Literal["system", "user", "assistant"]
+    content: str
+
+
+def _extract_delta(chunk: object) -> str | None:
+    if not isinstance(chunk, dict):
+        raise TypeError("chunk must be an object")
+    choices = chunk.get("choices")
+    if not choices:
+        return None
+    if not isinstance(choices, list) or not isinstance(choices[0], dict):
+        raise TypeError("unexpected choices shape")
+    delta = choices[0].get("delta")
+    if not isinstance(delta, dict):
+        return None
+    content = delta.get("content")
+    return content if isinstance(content, str) and content else None
 
 
 def cache_key(task: str, model: str, prompt_version: int, system: str, user: str) -> str:
@@ -136,6 +158,79 @@ class LlmClient:
             await self._write_cache(key, task, prompt_version, parsed)
             return parsed
         raise LlmInvalidResponseError(f"{task}: no valid response from {self._model}")
+
+    async def stream(
+        self,
+        messages: Sequence[LlmMessage],
+        *,
+        temperature: float = 0.3,
+        max_tokens: int | None = None,
+    ) -> AsyncIterator[str]:
+        """Genera texto en streaming desde `/v1/chat/completions` respetando `_slots`.
+
+        No usa caché: está pensado para respuestas conversacionales. Solo reintenta fallos
+        de transporte o 429/5xx antes de recibir el primer token."""
+        payload: dict[str, object] = {
+            "model": self._model,
+            "temperature": temperature,
+            "messages": list(messages),
+            "stream": True,
+        }
+        if max_tokens is not None:
+            payload["max_tokens"] = max_tokens
+
+        async with self._slots or contextlib.nullcontext():
+            response = await self._open_stream(payload)
+            try:
+                async for chunk in self._iter_sse_deltas(response):
+                    yield chunk
+            finally:
+                await response.aclose()
+
+    async def _open_stream(self, payload: dict[str, object]) -> httpx.Response:
+        async def send() -> httpx.Response:
+            request = self._http.build_request("POST", "/v1/chat/completions", json=payload)
+            response = await self._http.send(request, stream=True)
+            if response.status_code == 429 or response.status_code >= 500:
+                await response.aclose()
+                raise _RetryableStatusError(f"HTTP {response.status_code}")
+            return response
+
+        try:
+            response = await retry_with_backoff(
+                send,
+                description="LLM",
+                retry_on=(httpx.TransportError, _RetryableStatusError),
+                attempts=TRANSPORT_ATTEMPTS,
+            )
+        except (httpx.TransportError, _RetryableStatusError) as exc:
+            raise LlmUnavailableError(f"{self._model}: {exc!r}") from exc
+        if response.is_error:
+            try:
+                body = (await response.aread()).decode("utf-8", errors="replace")[:200]
+            finally:
+                await response.aclose()
+            raise LlmError(f"{self._model}: HTTP {response.status_code}: {body}")
+        return response
+
+    async def _iter_sse_deltas(self, response: httpx.Response) -> AsyncIterator[str]:
+        try:
+            async for raw_line in response.aiter_lines():
+                line = raw_line.strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line.removeprefix("data:").strip()
+                if data == "[DONE]":
+                    return
+                try:
+                    chunk = json.loads(data)
+                    delta = _extract_delta(chunk)
+                except (ValueError, TypeError, KeyError, IndexError) as exc:
+                    raise LlmError(f"{self._model}: unexpected stream shape") from exc
+                if delta:
+                    yield delta
+        except httpx.TransportError as exc:
+            raise LlmUnavailableError(f"{self._model}: {exc!r}") from exc
 
     async def _chat(self, payload: dict) -> str:
         async def post() -> httpx.Response:

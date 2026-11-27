@@ -173,7 +173,7 @@ class FakeChannel:
         self._queues = queues
         self.closed = False
 
-    async def get_queue(self, name: str, ensure: bool = True) -> FakeQueue:
+    async def declare_queue(self, name: str, *, passive: bool = False) -> FakeQueue:
         return self._queues[name]
 
     async def close(self) -> None:

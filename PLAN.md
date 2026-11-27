@@ -76,7 +76,7 @@ Todas las imágenes de Docker Hub van con **versión fijada** (nada de `latest` 
 | # | Servicio | Responsabilidad | Tecnología | Redes | Ciclo de vida |
 |---|---|---|---|---|---|
 | 1 | `mongo` | Persistencia: dataset crudo, catálogo limpio, auditoría, estado, cachés LLM | `mongo:7.0.48` oficial | `data_net` | Permanente |
-| 2 | `rabbitmq` | Broker de comandos y eventos | `rabbitmq:4.1-management` oficial | `msg_net` | Permanente |
+| 2 | `rabbitmq` | Broker de comandos y eventos | `rabbitmq:4.1.7` oficial (sin management) | `msg_net` | Permanente |
 | 3 | `ollama` | Inferencia LLM local | `ollama/ollama` oficial | `llm_net`, `egress_net` | Permanente |
 | 4 | `ollama-init` | Descarga el modelo solo si no está en el volumen | `ollama/ollama` oficial | `llm_net` | One-shot |
 | 5 | `curator` | Agente de curación: diagnóstico, saneamiento, imputación LLM, auditoría, señal de datos listos | Python | `data_net`, `msg_net`, `llm_net` | Job: termina al finalizar; en warm start sale en ~1 s |
@@ -84,7 +84,7 @@ Todas las imágenes de Docker Hub van con **versión fijada** (nada de `latest` 
 | 7 | `recommender` | Entrena, precomputa y sirve recomendaciones desde memoria | Python | `data_net`, `msg_net`, `svc_net` | Permanente |
 | 8 | `assistant` | Traducción y chat cinéfilo (RAG sobre el catálogo) | Python | `data_net`, `svc_net`, `llm_net` | Permanente |
 | 9 | `gateway` | BFF: única puerta del frontend. Lee catálogo, estado y auditoría; publica interacciones; hace de proxy hacia recommender y assistant | Python | `edge_net`, `svc_net`, `msg_net`, `data_net` | Permanente |
-| 10 | `frontend` | SPA + nginx (reverse proxy `/api/*` → gateway) | build Node + `nginx:alpine` | `edge_net` | Permanente |
+| 10 | `frontend` | SPA + nginx (reverse proxy `/api/*` → gateway) | build Node + `nginxinc/nginx-unprivileged` (sin root) | `edge_net` | Permanente |
 
 ### 3.2 Diagrama de componentes
 
@@ -182,7 +182,7 @@ services:
       start_period: 120s
 
   rabbitmq:
-    image: rabbitmq:4.1-management
+    image: rabbitmq:4.1.7
     hostname: rabbitmq   # el nombre de nodo define el directorio de datos
     environment:
       RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-dcicflix}
@@ -450,7 +450,7 @@ sequenceDiagram
 | Scripts de `/docker-entrypoint-initdb.d` corren en orden alfabético y montar un archivo adentro de un directorio bind-montado crea un archivo vacío en el host | Usuarios por servicio sin crear, o basura en `dataset/` | Depende del contenido de `dataset/` (D5). Opción preferida: montar `dataset/` en `/dataset` y un directorio propio en initdb que ejecute los scripts de la cátedra y luego cree usuarios |
 | RabbitMQ sin `hostname` fijo | En el warm start desaparecen colas y mensajes (el nodo cambia de nombre) | `hostname: rabbitmq` |
 | Se publica un evento antes de que exista la cola del consumidor | Evento perdido en el cold start | `declare_topology()` en `shared/messaging.py`, llamado por **todos** los servicios al arrancar (idempotente) |
-| nginx resuelve los upstreams al iniciar | `host not found in upstream` o IP vieja si el gateway se recrea | `depends_on` healthy + `resolver 127.0.0.11 valid=10s` con variable en `proxy_pass` |
+| nginx resuelve los upstreams al iniciar | `host not found in upstream` o IP vieja si el gateway se recrea | `resolver 127.0.0.11 valid=10s` con variable en `proxy_pass`; así el frontend puede arrancar sin esperar a que el gateway esté sano |
 | `mongo:8.x` en un host con kernel Linux >= 6.19 (por ejemplo Ubuntu 26.04) | `mongod` aborta al iniciar con "known incompatibility" (SERVER-121912) y no levanta nada | Fijar `mongo:7.0.48` en compose y CI; subir a 8.x solo cuando MongoDB publique la corrección |
 | Imágenes `python:*-slim` sin `curl` | Healthcheck roto | Healthcheck con `python -c` (ver esqueleto) |
 | `$` en `docker-compose.yml` | Error de interpolación | Escapar como `$$` |
@@ -857,6 +857,7 @@ dcic-flix26/
 └── scripts/
     ├── smoke_test.sh            # verificación de punta a punta tras el up
     ├── check_network_isolation.sh
+    ├── resilience_test.py       # votos con el worker caído y rabbitmq reiniciado
     └── bench_latency.py
 ```
 
@@ -938,11 +939,11 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 - [x] **M0** *Walking skeleton*: los diez servicios en versión mínima con redes y healthchecks; `docker compose up --build` levanta todo.
 - [x] **M0** `shared/`: config, logging, mongo, messaging (`declare_topology`), state.
 - [x] **M0** OpenAPI inicial del gateway con respuestas stub.
-- [ ] **M1** Gateway: catálogo (adaptador tolerante para el crudo y lectura del limpio), status + SSE, conmutación de catálogo, flags.
-- [ ] **M1** Mensajería: publish con confirms, `ingest-worker` idempotente, DLQ, `interaction_log`, `interaction.persisted`.
-- [ ] **M1** Frontend: layout, kit de componentes, catálogo con filtros y búsqueda, ficha, reseñas paginadas, selector de usuario, banner de estado.
-- [ ] **M2** Formulario voto+reseña con estados pendiente/publicada y bloqueo por fase en UI y API.
-- [ ] **M2** `check_network_isolation.sh`, `smoke_test.sh` y prueba de resiliencia de mensajes. *(los dos scripts ya existen desde M0; queda la prueba de resiliencia)*
+- [x] **M1** Gateway: catálogo (adaptador tolerante para el crudo y lectura del limpio), status + SSE, conmutación de catálogo, flags.
+- [x] **M1** Mensajería: publish con confirms, `ingest-worker` idempotente, DLQ, `interaction_log`, `interaction.persisted`.
+- [x] **M1** Frontend: layout, kit de componentes, catálogo con filtros y búsqueda, ficha, reseñas paginadas, selector de usuario, banner de estado.
+- [x] **M2** Formulario voto+reseña con estados pendiente/publicada y bloqueo por fase en UI y API. *(#22)*
+- [x] **M2** `check_network_isolation.sh`, `smoke_test.sh` y prueba de resiliencia de mensajes. *(`resilience_test.py`: 50 votos con el worker detenido y `rabbitmq` reiniciado con ellos en cola; los 50 quedan persistidos, sin duplicados ni DLQ, en 23 s. Los tres scripts pasan contra el stack)*
 - [ ] **M3** Pulido responsivo, warm start medido, prueba en clon limpio, secciones del README y diagramas.
 
 ### 12.4 Contratos de integración entre integrantes
@@ -1000,11 +1001,11 @@ Se ejecuta completo en M3 y de nuevo el 07/12, siempre sobre un `git clone` limp
 - [ ] `docker compose up --build` levanta todo sin ningún paso manual. Tiempo de cold start medido: ___ min.
 - [ ] Durante `CURATING`: catálogo, carátulas, sinopsis y reseñas previas navegables; banner visible; recomendaciones y votos bloqueados en la UI **y** en la API (`503 CATALOG_NOT_READY`).
 - [ ] Al terminar la curación, la UI se desbloquea sola, sin recargar.
-- [ ] Warm start (`docker compose down` + `up`): `READY` en menos de 10 s; el log del curator dice que no reprocesa. *(con el esqueleto de M0 el warm start mide 23 s; ver `LIMITACIONES.md`)*
+- [ ] Warm start (`docker compose down` + `up`): `READY` en menos de 10 s; el log del curator dice que no reprocesa. *(8,5 s en la máquina de desarrollo; falta medirlo en el clon limpio. Ver `LIMITACIONES.md`)*
 - [ ] `docker compose down -v` + `up` vuelve a un cold start completo.
-- [ ] `check_network_isolation.sh` pasa: el frontend no resuelve ni alcanza `mongo`.
+- [x] `check_network_isolation.sh` pasa: el frontend no resuelve ni alcanza `mongo`.
 - [ ] `bench_latency.py`: p95 < 100 ms en recomendaciones y similares, medido a través de nginx.
-- [ ] Resiliencia: con `ingest-worker` detenido se envían 50 votos; al relanzarlo hay 50 persistidos. Reiniciar `rabbitmq` con mensajes en cola no pierde ninguno.
+- [x] Resiliencia: con `ingest-worker` detenido se envían 50 votos; al relanzarlo hay 50 persistidos. Reiniciar `rabbitmq` con mensajes en cola no pierde ninguno. *(`scripts/resilience_test.py`)*
 - [ ] Integridad: 0 reseñas huérfanas, 0 duplicados `(user_id, movie_id)`, todos los tipos y rangos válidos (postcondiciones en `/audit`).
 - [ ] `/audit` accesible por URL directa, sin enlace en la navegación, con métricas macro y detalle.
 - [ ] README con todas las secciones que pide el enunciado (§9 del enunciado).

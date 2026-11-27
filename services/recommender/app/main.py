@@ -8,10 +8,10 @@ from fastapi import FastAPI
 from app.config import Settings
 from app.errors import register_error_handlers
 from app.lifecycle import LifecycleCoordinator
-from app.middleware import request_id_middleware
 from app.routers import health, recommendations
 from dcicflix_shared.logging import setup_logging
 from dcicflix_shared.messaging import connect_broker
+from dcicflix_shared.middleware import RequestIdMiddleware
 from dcicflix_shared.mongo import connect_mongo
 
 settings = Settings()
@@ -53,7 +53,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="DCIC-Flix26 recommender", lifespan=lifespan)
 app.state.model = None
-app.middleware("http")(request_id_middleware)
+app.add_middleware(RequestIdMiddleware)
 register_error_handlers(app)
 app.include_router(health.router)
 app.include_router(recommendations.router)

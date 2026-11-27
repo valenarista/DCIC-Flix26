@@ -56,7 +56,7 @@ export function UserSelect() {
   };
 
   return (
-    <div ref={root} className="relative">
+    <div ref={root} className="relative ml-auto sm:ml-0">
       <button
         ref={button}
         type="button"
