@@ -8,14 +8,13 @@ import asyncio
 import logging
 from collections.abc import Sequence
 
-from pydantic import BaseModel, ConfigDict, Field
-
 from dcicflix_shared.contracts.assistant import TargetLang, TranslateItem
 from dcicflix_shared.llm import LlmClient, LlmInvalidResponseError
 
 TASK = "translate"
-# Subirla cuando cambie el prompt: entra en la clave de la caché.
-PROMPT_VERSION = 2
+# Subirla cuando cambie el prompt: entra en la clave de la caché. La 3 pasó de JSON a texto
+# plano: con JSON el modelo escribía mal algunos acentos (ADR 0001, actualización del 27/11).
+PROMPT_VERSION = 3
 
 LANGUAGES: dict[TargetLang, str] = {
     "es": "Spanish",
@@ -49,20 +48,14 @@ SYSTEM_PROMPT = """You translate movie plots and user reviews into {language}.
 Movie titles stay exactly as written in the source, in their original language, even when \
 an official {language} title exists. Never translate a title, not even partially.
 Names of people, characters and places also stay exactly as written.
-Keep the meaning, the tone and the paragraph breaks. Do not add notes or explanations.
-Answer only with JSON: "translation" (the translated text).
+Keep the meaning, the tone and the paragraph breaks.
+Answer with the translation only: no quotes around it, no labels, no notes or explanations.
 
 Example:
-Text: "{example_source}"
-Translation: "{example_translation}\""""
+Text: {example_source}
+Translation: {example_translation}"""
 
 logger = logging.getLogger(__name__)
-
-
-class Translation(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    translation: str = Field(min_length=1)
 
 
 def system_prompt(target_lang: TargetLang) -> str:
@@ -88,14 +81,9 @@ class Translator:
 
         async def translate_one(text: str) -> None:
             try:
-                result = await self._llm.complete(
-                    Translation,
-                    task=TASK,
-                    prompt_version=PROMPT_VERSION,
-                    system=system,
-                    user=text,
+                translated[text] = await self._llm.complete_text(
+                    task=TASK, prompt_version=PROMPT_VERSION, system=system, user=text
                 )
-                translated[text] = result.translation
             except LlmInvalidResponseError:
                 logger.warning("no valid translation to %s for a text", target_lang)
                 translated[text] = None

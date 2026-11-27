@@ -137,6 +137,32 @@ async def test_cache_hit_skips_the_provider():
     assert document["response"] == {"rating": 5, "confidence": 0.9}
 
 
+TEXT_CALL = {"task": "translate", "prompt_version": 3, "system": "into Portuguese", "user": "Hi"}
+
+
+async def test_text_completion_is_requested_without_json_and_keeps_accents():
+    client, requests = make_client([chat_response("  O sucessor favorável começa.\n")])
+    assert await client.complete_text(**TEXT_CALL) == "O sucessor favorável começa."
+    assert "response_format" not in requests[0]
+    assert requests[0]["temperature"] == 0
+
+
+async def test_empty_text_answers_are_retried_twice_then_fail():
+    client, requests = make_client([chat_response("  \n")] * 3)
+    with pytest.raises(LlmInvalidResponseError):
+        await client.complete_text(**TEXT_CALL)
+    assert len(requests) == 1 + llm.INVALID_RESPONSE_RETRIES
+
+
+async def test_text_answers_are_cached():
+    cache = FakeCollection()
+    client, requests = make_client([chat_response("Olá")], cache)
+    assert await client.complete_text(**TEXT_CALL) == await client.complete_text(**TEXT_CALL)
+    assert len(requests) == 1
+    [document] = cache.docs.values()
+    assert (document["task"], document["response"]) == ("translate", {"text": "Olá"})
+
+
 def blocking_client(
     release: asyncio.Event, cache=None, max_concurrency: int = 1
 ) -> tuple[LlmClient, list[int]]:

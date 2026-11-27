@@ -40,6 +40,14 @@ async def test_items_come_back_translated_with_their_keys_in_order():
     assert result == [item("plot", f"[Spanish] {PLOT}"), item("r1", "[Spanish] Loved it.")]
 
 
+async def test_translation_is_requested_as_plain_text_not_json():
+    ollama = FakeOllama()
+    await Translator(ollama.client()).translate([item("plot", PLOT)], "pt")
+    [request] = ollama.requests
+    assert "response_format" not in request
+    assert "JSON" not in request["messages"][0]["content"]
+
+
 async def test_repeated_texts_share_one_inference():
     ollama = FakeOllama()
     translator = Translator(ollama.client())

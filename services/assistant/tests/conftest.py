@@ -53,11 +53,7 @@ class FakeOllama:
         self.requests.append(body)
         system, user = (message["content"] for message in body["messages"])
         language = system.split(" into ", 1)[1].split(".", 1)[0]
-        content = (
-            '{"translation": ""}'
-            if user in self.invalid
-            else json.dumps({"translation": f"[{language}] {user}"})
-        )
+        content = "  " if user in self.invalid else f"[{language}] {user}"
         return httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
 
     def client(self, cache: FakeCache | None = None) -> LlmClient:

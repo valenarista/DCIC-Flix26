@@ -162,6 +162,23 @@ Muestra: 12 de esos plots (6 con el título al inicio de oración y 6 en el medi
 - La sección de traducción del README (M3) tiene que explicar la limitación y remitir a esta actualización.
 - La salida, si hiciera falta, es la que ya preveían las consecuencias de arriba: un modelo más grande solo para el assistant, con su propia variable. No se midió. Antes de adoptarlo hay que medir la latencia por texto en CPU y la RAM, porque convive con el modelo del curator.
 
+## Actualización (27/11/2026): acentos corruptos en la traducción
+
+Revisando la ficha en el navegador, la sinopsis de *The Godfather* en portugués decía "comeÇa" y "favor«vel" en lugar de "começa" y "favorável". Son los mismos "caracteres corruptos" que la actualización anterior había visto en "Parøs".
+
+**Causa.** No la produce el código: aparece igual pidiéndole a Ollama directo, sin pasar por la caché, el gateway ni la interfaz. Con la salida forzada a JSON (con JSON schema o con `json_object`), el modelo escribe las letras acentuadas como escapes de JSON y a veces elige mal el código: `\u00ab` («) en lugar de `\u00e1` (á), o la mayúscula `\u00c7` (Ç) en lugar de `\u00e7` (ç). Sin JSON escribe los caracteres directamente y no se equivoca. Pedirle en el prompt que no use escapes no cambia nada: 16 escapes contra 17 en 15 traducciones.
+
+**Medición.** 8 textos (la sinopsis de *The Godfather*, dos reseñas y cinco sinopsis que nombran su título) en los 5 idiomas: 40 traducciones por variante, temperatura 0 y concurrencia 2. Se hizo una vez con un script fuera del repo.
+
+| Variante | Escapes de JSON | Caracteres corruptos | Comillas, etiquetas o notas | Título intacto |
+|---|---|---|---|---|
+| v2: salida JSON | 47 | 4 (en 3 textos) | 0 | 19/30 |
+| v3: texto plano | 0 | 0 | 0 | 19/30 |
+
+Además, el texto plano traduce mejor el mismo texto: "levando à insolência… o sucessor favorável" contra "levando a impudicção… o sucessoiro favor«vel".
+
+**Decisión.** El assistant pide la traducción en texto plano (`LlmClient.complete_text`, que comparte reintentos, caché y concurrencia con `complete`). El prompt pasa a v3 (`PROMPT_VERSION = 3`): mismas reglas sobre títulos y nombres, más la instrucción de responder solo con la traducción. Subir la versión deja sin uso las traducciones v2 de `llm_cache`. L01 sigue con JSON, porque necesita `rating`, `confidence` y `rationale` por separado, y la justificación es en inglés.
+
 ## Alternativas descartadas
 
 - **`qwen2.5:3b`:** empata en exactitud con concurrencia 1, pero baja a 82 % con concurrencia 4.
