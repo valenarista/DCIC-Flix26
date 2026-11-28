@@ -13,7 +13,7 @@ from dcicflix_shared.contracts.documents import YEAR_MAX, YEAR_MIN
 from dcicflix_shared.llm import LlmMessage
 
 INTENT_TASK = "chat_intent"
-INTENT_PROMPT_VERSION = 1
+INTENT_PROMPT_VERSION = 2
 GENERATION_MAX_TOKENS = 700
 GENERATION_TEMPERATURE = 0.3
 
@@ -144,8 +144,27 @@ _SIMILAR_RE = re.compile(r"\b(parecid\w*|similar\w*|como|estilo|like)\b")
 _SHORT_DECADE_RE = re.compile(r"\b(?:de\s+los\s+|los\s+|')?([2-9]0)s?\b")
 _FULL_DECADE_RE = re.compile(r"\b(19[2-9]0|20[0-2]0)s\b")
 _YEAR_RE = re.compile(r"\b(19\d{2}|20[0-2]\d)\b")
+_WORD_RE = re.compile(r"[a-z0-9]+")
 _SPANISH_HINT_RE = re.compile(
     r"\b(pelicula\w*|recomend\w*|quiero|busco|que|como|tienen|comun|alguna|algo|para|ver|hoy)\b"
+)
+_ENTITY_STOPWORDS = frozenset(
+    {
+        "the",
+        "and",
+        "for",
+        "with",
+        "from",
+        "del",
+        "los",
+        "las",
+        "una",
+        "con",
+        "por",
+        "para",
+        "que",
+        "como",
+    }
 )
 
 INTENT_SYSTEM_PROMPT = """You extract structured movie-search intent for the DCIC-Flix26 catalog.
@@ -165,8 +184,9 @@ Rules:
 - year_from / year_to: integer years or null. Example: "de los 90" -> 1990 and 1999.
 - search_query: concise English keywords describing themes, mood, plot elements, directors or
   actors (because catalog plots are indexed in English). Empty string if intent is "other".
-- mentioned_titles: exact movie titles mentioned in the message or resolved from recent history.
-- people: directors or actors explicitly named.
+- mentioned_titles: ONLY exact movie titles explicitly named in the message or recent conversation.
+  Leave [] if none were named; never suggest movies here.
+- people: ONLY directors or actors explicitly named by the user. Leave [] if none were named.
 - language: ISO 639-1 code of the user's message ("es", "en", "pt", "fr", "it", "de").
 
 Examples:
@@ -180,23 +200,46 @@ JSON: {"intent":"compare","genres":[],"year_from":null,"year_to":null,\
 "search_query":"Inception Interstellar","mentioned_titles":["Inception","Interstellar"],\
 "people":[],"language":"es"}"""
 
-GENERATION_SYSTEM_PROMPT = """You are the DCIC-Flix26 movie assistant.
-Reply in {language}.
+TASK_INSTRUCTIONS: dict[IntentKind, str] = {
+    "compare": (
+        "Compare the movies in CATALOG CONTEXT directly: highlight what they have in common "
+        "(director, genres, themes, writers, cast, style) and their main differences."
+    ),
+    "info": "Answer the user's question directly using the movie details in CATALOG CONTEXT.",
+    "similar": (
+        "Recommend 2 to 4 of the best matching movies from CATALOG CONTEXT and explain briefly "
+        "why each is similar to what the user asked for, using exact titles and years."
+    ),
+    "recommend": (
+        "Recommend 2 to 4 of the best matching movies from CATALOG CONTEXT and explain briefly "
+        "why each fits the user's request, using exact titles and years."
+    ),
+    "other": "Reply concisely to the user.",
+}
 
-Strict grounding rules:
-1. You may ONLY recommend, cite, or state facts about movies listed in CATALOG CONTEXT below.
-2. NEVER invent movies or mention films that are not in CATALOG CONTEXT.
-3. If CATALOG CONTEXT is empty or no listed movie fits the user's request, say clearly that no
-   matching movie was found in the DCIC-Flix26 catalog and suggest adjusting the filters.
-4. If NOT IN CATALOG lists a movie the user asked about, state clearly that it is not in the
-   catalog and do not invent details about it.
-5. Keep your answer concise, helpful, and natural. Use the exact movie titles from CATALOG CONTEXT.
-6. On the very last line of your answer, write `CITED: ` followed by the comma-separated bracket
-   numbers of the movies you recommended or discussed (e.g. `CITED: 1, 3`), or `CITED: none` if
-   you did not cite any movie. Write nothing after that line.
+GENERATION_SYSTEM_PROMPT = """You are the DCIC-Flix26 movie assistant.
+Reply naturally and concisely in {language} using ONLY the movies in CATALOG CONTEXT below.
+
+Rules:
+1. {task_instruction}
+2. NEVER invent movies or mention titles that are not listed in CATALOG CONTEXT.
+3. Keep every movie title in its exact original spelling from CATALOG CONTEXT (never translate
+   movie titles).
+4. State only facts supported by CATALOG CONTEXT (title, year, genres, directors, writers, cast,
+   runtime, IMDb rating, awards, plot).{missing_clause}
+5. On the very last line of your answer, write `CITED: ` followed by the comma-separated bracket
+   numbers of the movies you discussed or recommended (e.g. `CITED: 1, 3`), or `CITED: none` if
+   none. Write nothing after that line.
 
 CATALOG CONTEXT:
 {context}"""
+
+EMPTY_CATALOG_SYSTEM_PROMPT = """You are the DCIC-Flix26 movie assistant.
+Reply concisely in {language}.
+No matching movies were found in the DCIC-Flix26 catalog for this request.
+Tell the user clearly that no matching movie was found in the DCIC-Flix26 catalog and suggest
+adjusting the filters. Do NOT invent or recommend any movie titles.{missing_clause}
+End on a new final line with: CITED: none"""
 
 OTHER_SYSTEM_PROMPT = """You are the DCIC-Flix26 movie assistant.
 Reply briefly in {language}. Explain that you can recommend movies from the DCIC-Flix26 catalog
@@ -251,17 +294,70 @@ def normalize_language(raw: str, message: str) -> str:
     return "es" if _SPANISH_HINT_RE.search(fold_text(message)) else "en"
 
 
-def normalize_intent(raw: ChatIntent, message: str, catalog_genres: Collection[str]) -> ChatIntent:
+def _is_grounded(value: str, source_text: str, source_words: set[str]) -> bool:
+    folded = fold_text(value)
+    if not folded:
+        return False
+    if re.search(rf"(?<!\w){re.escape(folded)}(?!\w)", source_text):
+        return True
+    tokens = [w for w in _WORD_RE.findall(folded) if len(w) >= 3 and w not in _ENTITY_STOPWORDS]
+    return any(tok in source_words for tok in tokens)
+
+
+def _extract_decade_start(folded_message: str) -> int | None:
+    if full_decade := _FULL_DECADE_RE.search(folded_message):
+        return int(full_decade.group(1))
+    if short_decade := _SHORT_DECADE_RE.search(folded_message):
+        return 1900 + int(short_decade.group(1))
+    return None
+
+
+def normalize_intent(
+    raw: ChatIntent,
+    message: str,
+    catalog_genres: Collection[str],
+    history: Sequence[ChatTurn] = (),
+) -> ChatIntent:
     genres: list[str] = []
     for item in raw.genres:
         mapped = map_genre(item, catalog_genres)
         if mapped and mapped not in genres:
             genres.append(mapped)
 
+    folded_message = fold_text(message)
     year_from = raw.year_from if raw.year_from and YEAR_MIN <= raw.year_from <= YEAR_MAX else None
     year_to = raw.year_to if raw.year_to and YEAR_MIN <= raw.year_to <= YEAR_MAX else None
+    if (
+        year_from is not None
+        and year_to is None
+        and _extract_decade_start(folded_message) == year_from
+    ):
+        year_to = min(year_from + 9, YEAR_MAX)
     if year_from is not None and year_to is not None and year_from > year_to:
         year_from, year_to = year_to, year_from
+
+    recent_history = history[-MAX_INTENT_HISTORY_TURNS:]
+    source_text = fold_text(" ".join([message, *(turn.content for turn in recent_history)]))
+    source_words = set(_WORD_RE.findall(source_text))
+
+    # Modelos chicos a veces inventan actores o títulos no nombrados por el usuario; descartarlos
+    # evita filtros espurios en MongoDB. En compare/info/similar permitimos títulos traducidos.
+    raw_titles = [
+        title
+        for title in _dedupe_clean(raw.mentioned_titles, MAX_MENTIONED_TITLES * 2)
+        if not (fold_text(title) == folded_message and len(folded_message.split()) >= 5)
+    ]
+    if raw.intent == "recommend":
+        raw_titles = [
+            title for title in raw_titles if _is_grounded(title, source_text, source_words)
+        ]
+    mentioned_titles = raw_titles[:MAX_MENTIONED_TITLES]
+
+    people = [
+        person
+        for person in _dedupe_clean(raw.people, MAX_PEOPLE * 2)
+        if _is_grounded(person, source_text, source_words)
+    ][:MAX_PEOPLE]
 
     return ChatIntent(
         intent=raw.intent,
@@ -269,8 +365,8 @@ def normalize_intent(raw: ChatIntent, message: str, catalog_genres: Collection[s
         year_from=year_from,
         year_to=year_to,
         search_query=" ".join(raw.search_query.split())[:200],
-        mentioned_titles=_dedupe_clean(raw.mentioned_titles, MAX_MENTIONED_TITLES),
-        people=_dedupe_clean(raw.people, MAX_PEOPLE),
+        mentioned_titles=mentioned_titles,
+        people=people,
         language=normalize_language(raw.language, message),
     )
 
@@ -381,9 +477,31 @@ def build_generation_messages(
     language_name = LANGUAGE_NAMES.get(intent.language, "Spanish")
     if intent.intent == "other":
         system = OTHER_SYSTEM_PROMPT.format(language=language_name)
+    elif not retrieval.candidates:
+        missing_clause = (
+            "\nSpecifically mention that these titles are not in the catalog: "
+            + ", ".join(retrieval.missing_titles)
+            + "."
+            if retrieval.missing_titles
+            else ""
+        )
+        system = EMPTY_CATALOG_SYSTEM_PROMPT.format(
+            language=language_name, missing_clause=missing_clause
+        )
     else:
         context = format_catalog_context(intent, retrieval)
-        system = GENERATION_SYSTEM_PROMPT.format(language=language_name, context=context)
+        missing_clause = (
+            "\n   Also state clearly that any title listed under NOT IN CATALOG is not in the "
+            "DCIC-Flix26 catalog and do not invent details about it."
+            if retrieval.missing_titles
+            else ""
+        )
+        system = GENERATION_SYSTEM_PROMPT.format(
+            language=language_name,
+            task_instruction=TASK_INSTRUCTIONS[intent.intent],
+            missing_clause=missing_clause,
+            context=context,
+        )
 
     messages: list[LlmMessage] = [{"role": "system", "content": system}]
     for turn in history:

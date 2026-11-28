@@ -210,4 +210,4 @@ class ChatService:
         except LlmInvalidResponseError:
             logger.warning("chat intent returned invalid json, using deterministic fallback")
             return fallback_intent(request.message, catalog_genres)
-        return normalize_intent(raw, request.message, catalog_genres)
+        return normalize_intent(raw, request.message, catalog_genres, request.history)
