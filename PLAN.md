@@ -922,16 +922,16 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 
 #### Integrante B — Recomendación y chat (`Arista`)
 
-- [ ] **M0** Esqueleto de `recommender` con endpoints stub (populares) para destrabar el frontend. *(C dejó solo `/health` y `/ready`; las respuestas de ejemplo de recomendaciones salen hoy del gateway)*
-- [ ] **M0** Esqueleto de `assistant` (servicio, health, uso del cliente LLM de `shared`). *(servicio y `/health`/`/ready` hechos por C; falta el uso del cliente LLM, que depende de `shared/llm.py` de A en M1)*
-- [ ] **M1** Carga del catálogo limpio, prior bayesiano, TF-IDF y similares precomputados por bloques.
-- [ ] **M1** Ciclo de vida: espera de `catalog.cleaned`, entrenamiento, artefactos versionados, warm start, `recommender.ready`.
-- [ ] **M2** SVD, co-visualización, fusión híbrida, MMR y explicaciones.
-- [ ] **M2** Consumo de `interaction.persisted`: fold-in del usuario y reentrenamiento periódico en proceso separado con swap atómico.
-- [ ] **M2** Router de recomendaciones en el gateway + carruseles en la UI.
-- [ ] **M2** Evaluación offline reproducible con tabla comparativa.
-- [ ] **M2→M3** Chat RAG (intención → retrieval → generación en streaming) + widget.
-- [ ] **M3** `bench_latency.py` (p95 por endpoint vía nginx) y sección del README.
+- [x] **M0** Esqueleto de `recommender` con endpoints stub (populares) para destrabar el frontend. *(esqueleto base creado por C; endpoints reales de recomendaciones, similares, búsqueda y health implementados en M1/M2)*
+- [x] **M0** Esqueleto de `assistant` (servicio, health, uso del cliente LLM de `shared`). *(servicio base creado por C; integrado a `shared/llm.py` con `LlmClient.complete()` y `LlmClient.stream()`)*
+- [x] **M1** Carga del catálogo limpio, prior bayesiano, TF-IDF y similares precomputados por bloques. *(`catalog.py`, `popularity.py`, `content.py` en bloques de 256 filas sin matriz densa `N × N`)*
+- [x] **M1** Ciclo de vida: espera de `catalog.cleaned`, entrenamiento, artefactos versionados, warm start, `recommender.ready`. *(`lifecycle.py` + `model.py`: artefactos `state-v3.pkl`, `tfidf.npz` y `meta.json` en `/models`; entrenamiento completo en ~45 s)*
+- [x] **M2** SVD, co-visualización, fusión híbrida, MMR y explicaciones. *(`collaborative.py` + `hybrid.py`: SVD con CV 3-fold, co-visualización con shrinkage, fusión adaptativa con α(n), MMR λ=0,75 y explicaciones por componente dominante)*
+- [x] **M2** Consumo de `interaction.persisted`: fold-in del usuario y reentrenamiento periódico en proceso separado con swap atómico. *(`model.py` + `lifecycle.py`: ridge cerrado en milisegundos y reentrenamiento en `ProcessPoolExecutor` cada 100 votos o 30 min)*
+- [x] **M2** Router de recomendaciones en el gateway + carruseles en la UI. *(proxy con fallback a populares de MongoDB en `DEGRADED` + carruseles "Recomendadas para vos" y "Similares" con explicaciones)*
+- [x] **M2** Evaluación offline reproducible con tabla comparativa. *(`python -m app.eval`: split temporal 80/20 por usuario; SVD RMSE 0,7789 vs. 0,8895 de la media global; híbrido con 19,07 % de cobertura y 0,956 de diversidad)*
+- [x] **M2→M3** Chat RAG (intención → retrieval → generación en streaming) + widget. *(PRs #38, #39, #40 y fix de grounding: SSE con etapas y heartbeats cada 15 s, retrieval combinado MongoDB + recommender con degradación, citas validadas y tarjetas clicables)*
+- [x] **M3** `bench_latency.py` (p95 por endpoint vía nginx) y sección del README. *(p95 5,2 y 6,5 ms en máquina de desarrollo; 23,9 y 11,6 ms en notebook WSL2; secciones de recomendador y chat agregadas al README)*
 
 #### Integrante C — Plataforma, mensajería y frontend (`Fede`)
 
@@ -1008,7 +1008,7 @@ Se ejecuta completo en M3 y de nuevo el 07/12, siempre sobre un `git clone` limp
 - [x] Resiliencia: con `ingest-worker` detenido se envían 50 votos; al relanzarlo hay 50 persistidos. Reiniciar `rabbitmq` con mensajes en cola no pierde ninguno. *(`scripts/resilience_test.py`)*
 - [ ] Integridad: 0 reseñas huérfanas, 0 duplicados `(user_id, movie_id)`, todos los tipos y rangos válidos (postcondiciones en `/audit`). *(0, 0 y 0 sin clasificar en los dos cold starts de la máquina de desarrollo)*
 - [ ] `/audit` accesible por URL directa, sin enlace en la navegación, con métricas macro y detalle.
-- [ ] README con todas las secciones que pide el enunciado (§9 del enunciado).
+- [ ] README con todas las secciones que pide el enunciado (§9 del enunciado). *(secciones de C, A y B completas; falta verificación final en clon limpio)*
 - [ ] Limpieza de código: sin `TODO`, prints ni `console.log` olvidados; `deptry` y `knip` sin hallazgos; todas las imágenes con versión fijada.
 
 ---
