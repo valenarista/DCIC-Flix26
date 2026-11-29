@@ -50,7 +50,8 @@ flowchart LR
     CU[curator] -->|lee el crudo, escribe limpio y auditoría| DB
     CU -->|catalog.cleaned, curation.progress| MQ
     CU -->|imputación de ratings| OL[ollama]
-    MQ -->|catalog.cleaned| RE
+    MQ -->|catalog.cleaned, interaction.persisted| RE
+    RE -->|recommender.ready| MQ
     RE -->|lee el catálogo, escribe su estado| DB
     AS --> OL
     AS -->|búsqueda y recomendaciones| RE
@@ -126,7 +127,7 @@ Los votos nunca van de la interfaz a la base. El gateway publica `interaction.su
 | Exchange | Tipo | Uso |
 |---|---|---|
 | `dcicflix.commands` | direct | `interaction.submit` → cola `ingest.interactions` |
-| `dcicflix.events` | topic | `catalog.cleaned`, `curation.progress`, `interaction.persisted` |
+| `dcicflix.events` | topic | `catalog.cleaned`, `curation.progress`, `interaction.persisted`, `recommender.ready` |
 | `dcicflix.dlx` | direct | Mensajes inválidos o que agotaron reintentos → `ingest.interactions.dlq` |
 
 Garantías para no perder votos:
@@ -231,6 +232,7 @@ El catálogo limpio tiene 19.141 películas, 60.206 reseñas y 2.000 usuarios: u
 ### Servicio en memoria, actualización online y degradación
 
 - **Latencia y warm start:** el top-50 por usuario y top-20 de similares quedan precomputados en RAM y persistidos por versión de catálogo en el volumen `/models` (`state-v3.pkl`, `tfidf.npz`, `meta.json`). En warm start el servicio carga el artefacto sin reentrenar.
+- **Arranque en frío (cold start):** el sistema bloquea recomendaciones hasta `catalog.cleaned` y el entrenamiento inicial (`INDEXING` → `READY`); los usuarios sin historial reciben el prior bayesiano (y con pocas reseñas `α(n)` prioriza contenido y popularidad), mientras que las películas sin reseñas entran igual por contenido TF-IDF y prior.
 - **Actualización online:** al recibir `interaction.persisted` desde RabbitMQ, ejecuta **fold-in** en forma cerrada (ridge sobre los factores fijos de ítems) y recalcula el top-50 del usuario en milisegundos, sin bloquear requests. Cada 100 votos o 30 min corre un reentrenamiento completo en un proceso separado (`ProcessPoolExecutor`) con reemplazo atómico en memoria.
 - **Tolerancia a fallos:** si `recommender` no responde, el gateway pasa a `DEGRADED` y sirve las más populares directo desde MongoDB (`fallback: true`, `model_version: null`).
 
@@ -287,7 +289,7 @@ Con el sistema levantado:
 
 | Script / comando | Qué comprueba |
 |---|---|
-| `scripts/smoke_test.sh` | Que todos los servicios estén sanos y los endpoints principales respondan a través de nginx (sin `--no-up`, también levanta el sistema) |
+| `scripts/smoke_test.sh` | Que todos los servicios estén sanos y los endpoints principales respondan a través de nginx (usar `--no-up` tras un cold start o subir `SMOKE_WAIT_SECONDS`, cuyo default es 900 s) |
 | `scripts/check_network_isolation.sh` | Que el frontend no resuelva ni alcance a Mongo y sí al gateway |
 | `scripts/resilience_test.py` | Que ningún voto se pierda con el worker caído y RabbitMQ reiniciado |
 | `scripts/bench_latency.py` | Latencia p95 de recomendaciones y similares, medida a través de nginx |

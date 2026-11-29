@@ -1,6 +1,6 @@
 # Limitaciones conocidas y puntos a analizar
 
-Cosas que el hito M0 deja a propósito o que no cumple todavía. No bloquean el trabajo de M1, pero conviene revisarlas antes de la entrega.
+Puntos de diseño que quedaron abiertos tras M0 y cómo se resolvieron de cara a la entrega, junto con sus límites conocidos.
 
 ## Warm start: resuelto (8,5 s, meta: menos de 10 s)
 
