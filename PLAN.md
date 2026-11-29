@@ -996,7 +996,7 @@ Si en la revisión de un hito alguien viene muy atrasado, se reasignan tareas de
 
 ## 14. Checklist de aceptación pre-entrega
 
-Se ejecuta completo en M3 y de nuevo el 07/12, siempre sobre un `git clone` limpio, sin `.env` y sin imágenes en caché.
+Se ejecuta completo en M3 y de nuevo el 07/12, siempre sobre un `git clone` limpio, sin `.env` y sin imágenes en caché. Protocolo paso a paso: [`docs/prueba-clon-limpio.md`](docs/prueba-clon-limpio.md).
 
 - [ ] `docker compose up --build` levanta todo sin ningún paso manual. Tiempo de cold start medido: ___ min. *(27,4 min en la máquina de desarrollo; falta en el clon limpio)*
 - [ ] Durante `CURATING`: catálogo, carátulas, sinopsis y reseñas previas navegables; banner visible; recomendaciones y votos bloqueados en la UI **y** en la API (`503 CATALOG_NOT_READY`).
