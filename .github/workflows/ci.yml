@@ -66,8 +66,8 @@ jobs:
           - { project: services/ingest-worker, source: app, tests: true }
           - { project: services/curator, source: app, tests: true }
     # Los tests de store del ingest-worker necesitan un Mongo real (índice único, updates
-    # atómicos); los demás proyectos lo ignoran. Es 7.0 y no el 8.0 del compose porque los
-    # runners tienen kernel >= 6.19 y mongod 8.x se niega a arrancar (SERVER-121912).
+    # atómicos); los demás proyectos lo ignoran. Fijado en 7.0.48 igual que en el compose:
+    # los runners tienen kernel >= 6.19 y mongod 8.x se niega a arrancar (SERVER-121912).
     services:
       mongo:
         image: mongo:7.0.48
