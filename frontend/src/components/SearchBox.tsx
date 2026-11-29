@@ -34,8 +34,19 @@ export function SearchBox() {
     <form
       role="search"
       onSubmit={onSubmit}
-      className="order-last w-full sm:order-none sm:w-auto sm:min-w-0 sm:max-w-md sm:flex-1"
+      className="group relative order-last w-full sm:order-none sm:w-auto sm:min-w-0 sm:max-w-md sm:flex-1"
     >
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 20 20"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.75"
+        className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-fog transition-colors group-focus-within:text-tungsten"
+      >
+        <circle cx="9" cy="9" r="5.5" />
+        <path strokeLinecap="round" d="m13.5 13.5 3.5 3.5" />
+      </svg>
       <input
         type="search"
         aria-label="Buscar películas por título"
@@ -47,7 +58,7 @@ export function SearchBox() {
           window.clearTimeout(timer.current);
           timer.current = window.setTimeout(() => search(text), TYPING_DELAY_MS);
         }}
-        className="w-full rounded-sm border border-edge bg-panel px-3 py-1.5 text-sm placeholder:text-fog"
+        className="w-full rounded-sm border border-edge bg-panel/90 py-1.5 pl-9 pr-3 text-sm transition-colors placeholder:text-fog hover:border-fog/70 focus:border-tungsten"
       />
     </form>
   );

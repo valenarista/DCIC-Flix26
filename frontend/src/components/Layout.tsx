@@ -14,10 +14,13 @@ export function Layout() {
       >
         Saltar al contenido
       </a>
-      <header className="sticky top-0 z-20 border-b border-edge bg-ink">
+      <header className="sticky top-0 z-20 border-b border-edge/80 bg-ink/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-6 gap-y-3 px-4 py-3 sm:px-6">
-          <Link to="/" className="display text-3xl">
-            DCIC-Flix26
+          <Link
+            to="/"
+            className="display text-3xl tracking-tight transition-opacity hover:opacity-90"
+          >
+            DCIC-Flix<span className="text-tungsten">26</span>
           </Link>
           <SearchBox />
           <LanguageSelect />

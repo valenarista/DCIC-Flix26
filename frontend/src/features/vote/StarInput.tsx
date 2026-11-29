@@ -31,7 +31,7 @@ export function StarInput({ value, onChange }: StarInputProps) {
             />
             <span
               aria-hidden="true"
-              className={`block rounded-sm px-1 text-3xl peer-focus-visible:outline-2 peer-focus-visible:outline-tungsten ${star <= shown ? "text-tungsten" : "text-fog/50"}`}
+              className={`block rounded-sm px-1 text-3xl transition-all duration-150 hover:scale-115 active:scale-95 peer-focus-visible:outline-2 peer-focus-visible:outline-tungsten motion-reduce:transform-none motion-reduce:transition-none ${star <= shown ? "text-tungsten" : "text-fog/50"}`}
             >
               ★
             </span>

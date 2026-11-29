@@ -15,7 +15,7 @@ const HINTS: Record<Exclude<Phase, "READY">, string> = {
   DEGRADED: "Tus votos se guardan igual y se suman al modelo cuando el recomendador vuelva.",
 };
 
-const STRIP = "border-b border-edge bg-panel";
+const STRIP = "border-b border-edge/80 bg-panel/90 backdrop-blur-sm";
 const INNER = "mx-auto w-full max-w-7xl px-4 py-3 sm:px-6";
 
 /** Avisa del estado transitorio del arranque en frío; con todo listo desaparece. */
@@ -55,11 +55,21 @@ function Transitional({ status, phase }: { status: SystemStatus; phase: Exclude<
     <div className={STRIP}>
       <div className={`${INNER} space-y-2`}>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-          <Badge tone="warn">{LABELS[phase]}</Badge>
+          <Badge tone="warn">
+            <span className="inline-flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="h-1.5 w-1.5 animate-pulse rounded-full bg-tungsten motion-reduce:animate-none"
+              />
+              {LABELS[phase]}
+            </span>
+          </Badge>
           <span>{status.message}</span>
         </p>
         {phase === "CURATING" && progress !== null && (
-          <progress value={progress} max={1} aria-label="Avance de la curación" />
+          <div className="progress-live">
+            <progress value={progress} max={1} aria-label="Avance de la curación" />
+          </div>
         )}
         <p className="text-sm text-fog">{HINTS[phase]}</p>
       </div>

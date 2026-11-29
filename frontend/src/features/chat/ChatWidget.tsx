@@ -23,7 +23,9 @@ function ChatLocked({ status }: { status: SystemStatus | null }) {
           : "El chat cinéfilo se habilita cuando terminan la curación del catálogo y el modelo."}
       </p>
       {progress !== null && (
-        <progress value={progress} max={1} aria-label="Avance de la curación" />
+        <div className="progress-live">
+          <progress value={progress} max={1} aria-label="Avance de la curación" />
+        </div>
       )}
       <p className="text-xs text-fog">Se activa solo, no hace falta recargar.</p>
     </div>
@@ -196,9 +198,9 @@ export function ChatWidget() {
         <section
           id={panelId}
           aria-label="Chat cinéfilo"
-          className="flex h-[36rem] max-h-[calc(100vh-6rem)] w-[26rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-sm border border-edge bg-panel shadow-2xl"
+          className="animate-panel-in flex h-[36rem] max-h-[calc(100vh-6rem)] w-[26rem] max-w-[calc(100vw-2rem)] flex-col overflow-hidden rounded-sm border border-edge border-t-tungsten/50 bg-panel shadow-2xl shadow-black/70"
         >
-          <header className="flex items-start justify-between gap-3 border-b border-edge bg-ink px-4 py-3">
+          <header className="flex items-start justify-between gap-3 border-b border-edge bg-ink/90 px-4 py-3 backdrop-blur-sm">
             <div className="min-w-0">
               <h2 className="display text-2xl">Chat cinéfilo</h2>
               <p className="mt-0.5 truncate text-xs text-fog">
@@ -210,7 +212,7 @@ export function ChatWidget() {
                 <button
                   type="button"
                   onClick={resetChat}
-                  className="rounded-sm border border-edge px-2 py-1 text-xs text-fog hover:border-fog hover:text-bone"
+                  className="rounded-sm border border-edge px-2 py-1 text-xs text-fog transition-colors hover:border-fog hover:text-bone"
                 >
                   Nueva charla
                 </button>
@@ -222,7 +224,7 @@ export function ChatWidget() {
                   setOpen(false);
                   toggleRef.current?.focus();
                 }}
-                className="rounded-sm border border-edge px-2 py-1 text-xs text-fog hover:border-fog hover:text-bone"
+                className="rounded-sm border border-edge px-2 py-1 text-xs text-fog transition-colors hover:border-fog hover:text-bone"
               >
                 ✕
               </button>
@@ -267,7 +269,7 @@ export function ChatWidget() {
         aria-expanded={open}
         aria-controls={panelId}
         onClick={() => setOpen((current) => !current)}
-        className="flex items-center gap-2 rounded-sm border border-tungsten/70 bg-panel px-4 py-2.5 text-sm font-semibold text-bone shadow-lg transition-colors hover:bg-tungsten hover:text-ink"
+        className="flex items-center gap-2 rounded-sm border border-tungsten/70 bg-panel/95 px-4 py-2.5 text-sm font-semibold text-bone shadow-lg shadow-black/50 backdrop-blur-sm transition-all duration-150 hover:-translate-y-0.5 hover:bg-tungsten hover:text-ink hover:shadow-xl motion-reduce:transform-none motion-reduce:transition-none"
       >
         <svg
           aria-hidden="true"
@@ -278,6 +280,9 @@ export function ChatWidget() {
           <path d="M3.5 4A1.5 1.5 0 0 0 2 5.5v7A1.5 1.5 0 0 0 3.5 14H6v2.75a.5.5 0 0 0 .82.38L10.6 14h5.9a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 16.5 4h-13Z" />
         </svg>
         <span>{open ? "Ocultar chat" : "Chat cinéfilo"}</span>
+        {chatEnabled && !open && (
+          <span aria-hidden="true" className="h-2 w-2 rounded-full bg-signal" />
+        )}
       </button>
     </div>
   );

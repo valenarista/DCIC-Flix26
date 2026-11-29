@@ -15,6 +15,7 @@ import {
 } from "../features/translate/translation";
 import { VoteSection } from "../features/vote/VoteSection";
 import { formatDate, formatRuntime } from "../lib/format";
+import { posterHue } from "../lib/posterHue";
 import {
   shownLanguage,
   type Language,
@@ -55,11 +56,20 @@ export function MoviePage() {
   // El id era de una copia fusionada por la curación: la URL pasa a la película canónica.
   if (movie.id !== movieId) return <Navigate to={`/movies/${movie.id}${search}`} replace />;
 
+  const hue = posterHue(movie.title);
+
   return (
-    <article>
+    <article key={movie.id} className="animate-fade-up">
       <title>{`${movie.title} | DCIC-Flix26`}</title>
-      <div className="grid gap-8 md:grid-cols-[18rem_1fr]">
-        <div className="w-52 max-w-full ring-1 ring-edge md:w-auto md:self-start">
+      <div className="relative grid gap-8 md:grid-cols-[18rem_1fr]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-x-4 -top-8 bottom-0 -z-10 opacity-80 sm:-inset-x-6"
+          style={{
+            background: `radial-gradient(ellipse 65% 85% at 18% 22%, hsl(${hue} 42% 24% / 0.28), transparent 72%)`,
+          }}
+        />
+        <div className="w-52 max-w-full overflow-hidden rounded-sm shadow-2xl shadow-black/60 ring-1 ring-edge md:w-auto md:self-start">
           <Poster key={movie.id} title={movie.title} year={movie.year} src={movie.poster} />
         </div>
         <Details key={movie.id} movie={movie} lang={lang}>
@@ -110,7 +120,7 @@ function Details({ movie, lang, children }: DetailsProps) {
             <li key={genre}>
               <Link
                 to={`/?genre=${encodeURIComponent(genre)}`}
-                className="inline-block rounded-sm border border-edge px-2 py-0.5 text-sm hover:border-tungsten"
+                className="inline-block rounded-sm border border-edge bg-panel/60 px-2.5 py-0.5 text-sm transition-colors hover:border-tungsten hover:bg-tungsten/10 hover:text-tungsten"
               >
                 {genre}
               </Link>

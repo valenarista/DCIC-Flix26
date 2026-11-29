@@ -14,7 +14,8 @@ const SORTS: Record<MovieSort, string> = {
 
 const GRID =
   "grid grid-cols-2 gap-x-4 gap-y-8 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6";
-const SELECT = "rounded-sm border border-edge bg-panel px-3 py-2 text-sm";
+const SELECT =
+  "rounded-sm border border-edge bg-panel/90 px-3 py-2 text-sm transition-colors hover:border-fog focus:border-tungsten";
 
 function readQuery(params: URLSearchParams): MovieQuery {
   const sort = params.get("sort");

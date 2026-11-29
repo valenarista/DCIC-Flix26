@@ -20,7 +20,7 @@ export function LanguageSelect() {
         onChange={(event) => {
           if (isLanguage(event.target.value)) selectLanguage(event.target.value);
         }}
-        className="rounded-sm border border-edge bg-ink px-2 py-1.5 font-semibold capitalize hover:border-fog disabled:cursor-not-allowed disabled:opacity-50"
+        className="rounded-sm border border-edge bg-panel/80 px-2 py-1.5 font-semibold capitalize transition-colors hover:border-fog focus:border-tungsten disabled:cursor-not-allowed disabled:opacity-50"
       >
         <option value="original">Original</option>
         {TARGET_LANGS.map((lang) => (
