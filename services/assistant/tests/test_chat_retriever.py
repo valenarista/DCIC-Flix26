@@ -3,9 +3,10 @@ import re
 import httpx
 import pytest
 
-from app.chat.prompts import fallback_intent, normalize_intent
+from app.chat.prompts import build_generation_messages, fallback_intent, normalize_intent
 from app.chat.retriever import ChatRetriever
-from app.chat.schemas import ChatIntent
+from app.chat.schemas import CandidateMovie, ChatIntent, RetrievalResult
+from dcicflix_shared.contracts.assistant import ChatTurn
 from dcicflix_shared.logging import correlation_id_var
 
 pytestmark = pytest.mark.anyio
@@ -249,11 +250,12 @@ def test_normalize_and_fallback_intent_map_spanish_genres_and_decades():
         people=["Christopher Nolan"],
         language="ES",
     )
-    normalized = normalize_intent(raw, "hola", catalog_genres)
+    normalized = normalize_intent(raw, "Algo como Inception de Nolan", catalog_genres)
     assert normalized.genres == ["Sci-Fi", "Thriller"]
     assert normalized.year_from == 1990
     assert normalized.year_to == 1999
     assert normalized.mentioned_titles == ["Inception"]
+    assert normalized.people == ["Christopher Nolan"]
     assert normalized.language == "es"
 
     fb = fallback_intent(
@@ -265,6 +267,90 @@ def test_normalize_and_fallback_intent_map_spanish_genres_and_decades():
     assert fb.year_from == 1990
     assert fb.year_to == 1999
     assert fb.language == "es"
+
+
+def test_normalize_intent_drops_hallucinated_entities_and_completes_decade():
+    catalog_genres = {"Sci-Fi", "Action"}
+    message = "Recomendame una película de ciencia ficción de los 90 con un giro inesperado"
+    raw = ChatIntent(
+        intent="recommend",
+        genres=["Sci-Fi"],
+        year_from=1990,
+        year_to=None,
+        search_query="science fiction twist ending",
+        mentioned_titles=[message, "The Matrix", "Akira"],
+        people=["Keanu Reeves", "Jean-Claude Van Damme"],
+        language="es",
+    )
+    normalized = normalize_intent(raw, message, catalog_genres)
+    assert normalized.year_from == 1990
+    assert normalized.year_to == 1999
+    assert normalized.mentioned_titles == []
+    assert normalized.people == []
+
+    # Entidades presentes en el historial reciente sí se conservan.
+    history = [ChatTurn(role="user", content="Me gustó mucho The Matrix")]
+    follow_up = ChatIntent(
+        intent="recommend",
+        genres=["Sci-Fi"],
+        year_from=None,
+        year_to=None,
+        search_query="simulated reality",
+        mentioned_titles=["The Matrix", "Terminator 2"],
+        people=["Keanu Reeves"],
+        language="es",
+    )
+    grounded = normalize_intent(follow_up, "Algo parecido pero más oscuro", catalog_genres, history)
+    assert grounded.mentioned_titles == ["The Matrix"]
+    assert grounded.people == []
+
+
+def test_build_generation_messages_uses_dedicated_prompt_when_empty_or_non_empty():
+    intent = ChatIntent(
+        intent="compare",
+        genres=[],
+        year_from=None,
+        year_to=None,
+        search_query="Inception Interstellar",
+        mentioned_titles=["Inception", "Interstellar"],
+        people=[],
+        language="es",
+    )
+    empty = build_generation_messages(
+        "¿Qué opinás de Dune: Part Two?",
+        [],
+        intent,
+        RetrievalResult(candidates=[], missing_titles=["Dune: Part Two"]),
+    )
+    assert "No matching movies were found" in empty[0]["content"]
+    assert "Dune: Part Two" in empty[0]["content"]
+
+    candidate = CandidateMovie(
+        id=ID_INCEPTION,
+        title="Inception",
+        year=2010,
+        genres=["Sci-Fi"],
+        directors=["Christopher Nolan"],
+        writers=["Christopher Nolan"],
+        cast=["Leonardo DiCaprio"],
+        plot="Dream heist.",
+        fullplot=None,
+        poster=None,
+        runtime=148,
+        imdb_rating=8.8,
+        imdb_votes=1_300_000,
+        awards_text=None,
+        pinned=True,
+    )
+    non_empty = build_generation_messages(
+        "¿Qué tienen en común Inception e Interstellar?",
+        [],
+        intent,
+        RetrievalResult(candidates=[candidate], missing_titles=[]),
+    )
+    assert "Compare the movies in CATALOG CONTEXT" in non_empty[0]["content"]
+    assert "No matching movies were found" not in non_empty[0]["content"]
+    assert "NOT IN CATALOG" not in non_empty[0]["content"]
 
 
 async def test_retrieve_combines_search_filters_and_user_recs_with_request_id():
