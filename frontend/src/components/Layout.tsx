@@ -34,7 +34,7 @@ export function Layout() {
           <Outlet />
         </main>
         <footer className="mt-16 border-t border-edge/60 bg-ink/60">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-6 text-xs text-fog sm:px-6">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center gap-x-4 gap-y-1 py-6 pl-4 pr-44 text-xs text-fog sm:pl-6 sm:pr-48">
             <span className="display text-base text-bone/80">
               DCIC-Flix<span className="text-tungsten">26</span>
             </span>

@@ -14,7 +14,7 @@ export function FeaturedMovie({ movie, eyebrow, caption }: FeaturedMovieProps) {
   const hue = posterHue(movie.title);
 
   return (
-    <article className="animate-fade-up group relative overflow-hidden rounded-sm border border-edge/80 bg-panel/70 p-4 sm:p-6">
+    <article className="animate-fade-up relative overflow-hidden rounded-sm border border-edge/80 bg-panel/70 p-4 sm:p-6">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0"
@@ -25,7 +25,7 @@ export function FeaturedMovie({ movie, eyebrow, caption }: FeaturedMovieProps) {
       <div className="relative flex flex-col gap-5 sm:flex-row sm:items-center sm:gap-7">
         <Link
           to={`/movies/${movie.id}`}
-          className="w-28 shrink-0 overflow-hidden rounded-sm shadow-xl shadow-black/50 ring-1 ring-edge transition-shadow duration-300 group-hover:ring-tungsten motion-reduce:transition-none sm:w-36"
+          className="group w-28 shrink-0 overflow-hidden rounded-sm shadow-xl shadow-black/50 ring-1 ring-edge transition-shadow duration-300 hover:ring-tungsten motion-reduce:transition-none sm:w-36"
         >
           <Poster
             title={movie.title}

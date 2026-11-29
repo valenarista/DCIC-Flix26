@@ -79,7 +79,7 @@ export function HomePage() {
       {!filtered && <RecommendationsSection />}
 
       <section aria-labelledby="catalogo">
-        <h2 id="catalogo" className="display text-4xl sm:text-5xl">
+        <h2 id="catalogo" className="display scroll-mt-32 text-4xl sm:scroll-mt-24 sm:text-5xl">
           {query.q ? `Resultados para “${query.q}”` : "Catálogo"}
         </h2>
 
@@ -187,7 +187,7 @@ export function HomePage() {
           totalPages={totalPages}
           onChange={(page) => {
             update({ page });
-            window.scrollTo({ top: 0 });
+            document.getElementById("catalogo")?.scrollIntoView();
           }}
         />
       </section>
