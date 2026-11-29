@@ -85,7 +85,6 @@ class LifecycleCoordinator:
         self._consume_channel: AbstractRobustChannel | None = None
         self._publish_channel: AbstractRobustChannel | None = None
         self._executor: ProcessPoolExecutor | None = None
-        self._training_slot = asyncio.Lock()
 
         # Serializa los fold-in y el swap de modelo: una interacción nunca se aplica a
         # medias entre el modelo viejo y el nuevo. Mientras no hay modelo cargado (o se
