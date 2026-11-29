@@ -32,7 +32,7 @@ Diez contenedores, cada uno con una responsabilidad. MongoDB y RabbitMQ usan sus
 | `curator` | Agente de curación: diagnostica el crudo, sanea, imputa ratings con el LLM, audita y publica el catálogo limpio. Es un job: en warm start termina en un segundo |
 | `ingest-worker` | Consume los votos de RabbitMQ y los persiste de forma idempotente |
 | `recommender` | Entrena y sirve recomendaciones desde memoria |
-| `assistant` | Traducción con el LLM |
+| `assistant` | Traducción y chat cinéfilo con RAG sobre el LLM |
 | `gateway` | Única puerta de la interfaz: lee catálogo, estado y auditoría; publica votos; hace de proxy hacia `recommender` y `assistant` |
 | `frontend` | SPA en React servida por nginx, que reenvía `/api/*` al gateway |
 
@@ -43,17 +43,19 @@ flowchart LR
     GW -->|catálogo, estado, auditoría| DB[(MongoDB)]
     GW -->|interaction.submit| MQ{{RabbitMQ}}
     GW -->|recomendaciones| RE[recommender]
-    GW -->|traducción| AS[assistant]
+    GW -->|traducción y chat| AS[assistant]
     MQ --> IW[ingest-worker]
     IW -->|upsert de la reseña| DB
     IW -->|interaction.persisted| MQ
     CU[curator] -->|lee el crudo, escribe limpio y auditoría| DB
     CU -->|catalog.cleaned, curation.progress| MQ
     CU -->|imputación de ratings| OL[ollama]
-    MQ -->|catalog.cleaned| RE
+    MQ -->|catalog.cleaned, interaction.persisted| RE
+    RE -->|recommender.ready| MQ
     RE -->|lee el catálogo, escribe su estado| DB
     AS --> OL
-    AS -->|caché de traducciones| DB
+    AS -->|búsqueda y recomendaciones| RE
+    AS -->|catálogo y caché LLM| DB
     MQ -->|eventos de estado| GW
 ```
 
@@ -97,7 +99,7 @@ flowchart LR
 
 **Por qué el frontend no llega a Mongo.** El DNS de Docker solo resuelve contenedores con los que se comparte al menos una red. `frontend` está únicamente en `edge_net` y `mongo` únicamente en `data_net`, así que el nombre `mongo` no resuelve y tampoco hay ruta hacia su IP. Toda consulta pasa por el gateway. Las redes internas (`internal: true`) además no tienen salida a internet: el único contenedor que sale es `ollama`, y solo para bajar el modelo.
 
-**Segunda capa, en Mongo.** Cada servicio se conecta con su propio usuario (`infra/mongo/initdb/02-create-users.sh`). El gateway solo tiene permisos de lectura, y el dataset crudo lo pueden leer únicamente el gateway y el curator. El resto tiene escritura sobre la base limpia; que cada uno escriba solo sus colecciones es una convención, no un permiso (ver `LIMITACIONES.md`).
+**Segunda capa, en Mongo.** Cada servicio se conecta con su propio usuario (`infra/mongo/initdb/02-create-users.sh`). El gateway solo tiene lectura, el dataset crudo lo leen únicamente el gateway y el curator, y el resto recibe roles propios acotados por colección: `ingest` escribe `reviews` e `interaction_log` y lee `movies` y `system_state`; `recommender` lee `movies` y `reviews` y escribe `system_state`; `assistant` lee `movies` (para el RAG del chat) y escribe `llm_cache`. Solo el curator conserva `readWrite` sobre la base limpia porque `renameCollectionSameDB` se otorga a nivel de base (ver `LIMITACIONES.md`).
 
 **Verificación.** `scripts/check_network_isolation.sh` prueba desde el contenedor del frontend que `mongo` no resuelve, que `mongo:27017` no es alcanzable ni por nombre ni por IP, y que el gateway sí responde.
 
@@ -125,7 +127,7 @@ Los votos nunca van de la interfaz a la base. El gateway publica `interaction.su
 | Exchange | Tipo | Uso |
 |---|---|---|
 | `dcicflix.commands` | direct | `interaction.submit` → cola `ingest.interactions` |
-| `dcicflix.events` | topic | `catalog.cleaned`, `curation.progress`, `interaction.persisted` |
+| `dcicflix.events` | topic | `catalog.cleaned`, `curation.progress`, `interaction.persisted`, `recommender.ready` |
 | `dcicflix.dlx` | direct | Mensajes inválidos o que agotaron reintentos → `ingest.interactions.dlq` |
 
 Garantías para no perder votos:
@@ -213,6 +215,51 @@ Los errores son siempre de una estrella y entre notas vecinas: 2 leídas como 1 
 
 Lo sirve el gateway con `GET /api/audit/summary` (la corrida) y `GET /api/audit/events` (los eventos). Antes de la primera publicación los dos responden `404 AUDIT_NOT_READY`.
 
+## Motor de recomendaciones
+
+El catálogo limpio tiene 19.141 películas, 60.206 reseñas y 2.000 usuarios: una densidad de ~0,15 % (~3 reseñas por película y ~30 por usuario). En ese régimen un filtrador colaborativo puro colapsa sobre unas pocas películas populares y el contenido puro repite sagas o un mismo director. El `recommender` (`services/recommender/app/`) implementa un **híbrido en dos etapas** servido desde memoria.
+
+### Componentes y fusión
+
+- **Prior bayesiano (`popularity.py`):** media ponderada `WR = v/(v+m)·R + m/(v+m)·C` (`m = 5`) combinando comunidad e IMDb (votos de IMDb topeados a 200 y escalados `×0,05` para no tapar los votos locales). Resuelve el arranque en frío de usuarios y películas sin reseñas.
+- **Contenido por bloques (`content.py`):** *metadata soup* con géneros y directores ponderados `×2`, top-5 del reparto (cada nombre como token único con `_` para evitar colisiones), título y sinopsis; `TfidfVectorizer` con unigramas/bigramas, `min_df=2` y `max_features=50.000`. Los top-50 vecinos coseno se calculan en bloques de 256 filas, sin materializar nunca la matriz densa `N × N` (~1,5 GiB).
+- **SVD (`collaborative.py`):** factorización matricial con `scikit-surprise` y selección de hiperparámetros por CV de 3 folds (`n_factors` en `[10, 20]`, `reg_all` en `[0.1, 0.2]`, `lr_all=0.01`, `n_epochs=40`). Los ratings imputados por L01 entran encogidos a mitad de distancia hacia la media global (`0,5`) para acotar el ruido de imputación. Los factores se exportan a arrays `numpy` para servir sin `surprise`.
+- **Co-visualización (`collaborative.py`, `hybrid.py`):** coseno sobre la matriz binaria de votos positivos (`rating ≥ 4`) con soporte mínimo de 2 usuarios y *shrinkage* (`support / (support + 5)`), combinada con contenido en `blend_similar()` (peso hasta `0,5` según soporte) para los carruseles de películas similares.
+- **Dos etapas, MMR y explicaciones (`hybrid.py`):**
+  1. *Retrieval de candidatos (~300–400):* une top-150 por afinidad de contenido (sumando anclas con `rating ≥ 4` y penalizando `×0,5` lo valorado `≤ 2`), top-100 por SVD, top-30 populares en cada uno de los 3 géneros preferidos y top-50 populares globales, excluyendo las ya vistas.
+  2. *Fusión adaptativa y re-ranking:* el peso de SVD crece con el historial del usuario (`α = 0,6 · n / (n + 10)`), el prior conserva `γ = 0,15` y el contenido toma `1 - α - γ`. Sobre el top-200 se aplica **MMR** (`λ = 0,75`) con coseno TF-IDF para diversificar la lista. Cada ítem devuelve una explicación trazable al componente dominante (*"Porque valoraste alto…"*, *"A usuarios con gustos parecidos les encantó"*, *"Mismo director…"*, *"Con…"*, *"La valoraron alto los mismos usuarios"*, *"Popular en…"*).
+
+### Servicio en memoria, actualización online y degradación
+
+- **Latencia y warm start:** el top-50 por usuario y top-20 de similares quedan precomputados en RAM y persistidos por versión de catálogo en el volumen `/models` (`state-v3.pkl`, `tfidf.npz`, `meta.json`). En warm start el servicio carga el artefacto sin reentrenar.
+- **Arranque en frío (cold start):** el sistema bloquea recomendaciones hasta `catalog.cleaned` y el entrenamiento inicial (`INDEXING` → `READY`); los usuarios sin historial reciben el prior bayesiano (y con pocas reseñas `α(n)` prioriza contenido y popularidad), mientras que las películas sin reseñas entran igual por contenido TF-IDF y prior.
+- **Actualización online:** al recibir `interaction.persisted` desde RabbitMQ, ejecuta **fold-in** en forma cerrada (ridge sobre los factores fijos de ítems) y recalcula el top-50 del usuario en milisegundos, sin bloquear requests. Cada 100 votos o 30 min corre un reentrenamiento completo en un proceso separado (`ProcessPoolExecutor`) con reemplazo atómico en memoria.
+- **Tolerancia a fallos:** si `recommender` no responde, el gateway pasa a `DEGRADED` y sirve las más populares directo desde MongoDB (`fallback: true`, `model_version: null`).
+
+### Evaluación offline y latencia
+
+`docker compose run --rm recommender python -m app.eval` corre un split temporal 80/20 por usuario (el último 20 % cronológico de cada usuario queda en test) y compara todas las estrategias bajo las mismas métricas:
+
+| Estrategia | Precision@10 | Recall@10 | NDCG@10 | Cobertura | Diversidad |
+|---|---|---|---|---|---|
+| azar | 0,0001 | 0,0004 | 0,0002 | 63,20 % | 0,990 |
+| popularidad | 0,0015 | 0,0043 | 0,0030 | 0,06 % | 0,962 |
+| contenido | 0,0007 | 0,0028 | 0,0016 | 28,32 % | 0,864 |
+| svd | 0,0017 | 0,0048 | 0,0035 | 0,18 % | 0,989 |
+| híbrido sin MMR | 0,0013 | 0,0039 | 0,0030 | 19,87 % | 0,897 |
+| **híbrido** | **0,0012** | **0,0038** | **0,0029** | **19,07 %** | **0,956** |
+
+| Predicción de rating (11.646 pares) | RMSE | MAE |
+|---|---|---|
+| media global | 0,8895 | 0,7505 |
+| **SVD** | **0,7789** | **0,5857** |
+
+Con 0,15 % de densidad, SVD mejora con claridad el error de rating (`RMSE 0,7789` vs. `0,8895`) pero en top-10 colapsa a 0,18 % del catálogo (y popularidad a 0,06 %). El híbrido mantiene NDCG@10 competitivo multiplicando la cobertura ×100 sobre SVD (`19,07 %`), y MMR sube la diversidad intra-lista de `0,897` a `0,956` casi sin pérdida de NDCG. *(Medido sobre 46.523 reseñas de entrenamiento, 11.646 de test y 1.906 usuarios con al menos una relevante `rating ≥ 4`; la corrida medida usó el catálogo limpio con 96,5 % de reseñas calificadas y `L01_TEXT_LIMIT=20` en entorno local, y el comando anterior reproduce la tabla sobre cualquier corrida completa).*
+
+**Latencia (`python scripts/bench_latency.py`, 500 requests por endpoint vía nginx, objetivo p95 < 100 ms):**
+- Máquina de desarrollo (Ryzen 7 5700): p95 **5,2 ms** en recomendaciones por usuario y **6,5 ms** en similares.
+- Notebook (Ryzen 5 4500U, Docker/WSL2): p95 **23,9 ms** en recomendaciones por usuario y **11,6 ms** en similares (0 errores).
+
 ## Traducción multilingüe
 
 Las sinopsis y las reseñas del catálogo están en inglés. La ficha de cada película se puede leer en español, portugués, francés, italiano o alemán.
@@ -226,13 +273,24 @@ Las sinopsis y las reseñas del catálogo están en inglés. La ficha de cada pe
 
 **Limitación: los títulos.** El prompt pide conservar los títulos y los nombres propios en el original, con un ejemplo por idioma. Los nombres de personas, personajes y lugares se respetan, pero `llama3.2:3b` a veces traduce el título cuando una sinopsis lo nombra, sobre todo al principio de una oración. Pasa en el 6,6 % de las sinopsis, las que contienen su título; ninguna reseña del dataset lo nombra. Se probaron otros prompts y reemplazar el título por un marcador, y ninguno mejoró (ADR 0001, actualización de traducción). Por eso la traducción es un intento sin garantía: lleva el aviso de IA y el original está siempre a un clic.
 
+## Chat cinéfilo con RAG
+
+Asistente conversacional en streaming (`POST /api/chat`) que responde sobre el catálogo limpio sin inventar títulos ni datos fuera de la base.
+
+- **Interfaz:** botón flotante accesible en todas las vistas, con ejemplos rápidos, historial de hasta 6 turnos, indicador de etapa en tiempo real (*Analizando consulta… → Buscando en el catálogo… → Escribiendo respuesta…*), streaming token a token y tarjetas clicables que llevan a la ficha de cada película citada. Queda deshabilitado durante `CURATING` e `INDEXING` (`503 CATALOG_NOT_READY`).
+- **Pipeline RAG en tres etapas (`services/assistant/app/chat/`):**
+  1. *Extracción de intención (`prompts.py`):* `LlmClient.complete()` devuelve un esquema `ChatIntent` (`recommend`, `similar`, `compare`, `info` u `other`, géneros canónicos en inglés, rango de años, palabras clave en inglés para alinear con el índice TF-IDF, títulos, personas e idioma) con caché en `llm_cache`. Valida las entidades contra el mensaje y el historial reciente para descartar filtros alucinados por modelos chicos, y cae a un parser determinista (`fallback_intent`) si falla el JSON.
+  2. *Retrieval combinado (`retriever.py`):* junta búsqueda semántica en `recommender` (`GET /search`), similares (`/similar/{id}`), perfil del usuario (`/recommendations/users/{id}`) y filtros estructurados sobre `dcicflix.movies` (géneros, década, reparto/dirección y resolución de títulos priorizando popularidad en IMDb). Selecciona hasta 8 candidatos compactos (con fichas más completas en `compare` e `info`) para respetar la ventana de 4.096 tokens de `llama3.2:3b`. Si `recommender` no responde, degrada a consultas directas sobre `dcicflix.movies`.
+  3. *Generación en streaming SSE y citas verificadas (`pipeline.py`, `citations.py`):* el gateway hace proxy sin buffering (`text/event-stream`, `X-Accel-Buffering: no`, propagando `X-Request-ID`). El stream emite `event: status`, comentarios `: heartbeat` cada 15 s (evitan que nginx corte inferencias largas en CPU), `event: token`, `event: done` (con `movie_ids` y tarjetas `movies`) o `event: error`. El modelo recibe solo los candidatos recuperados y cierra con `CITED: 1, 3`, línea ocultada al vuelo por `CitationStreamFilter` y respaldada por coincidencia exacta de títulos para devolver únicamente IDs reales del catálogo.
+
 ## Verificación
 
 Con el sistema levantado:
 
-| Script | Qué comprueba |
+| Script / comando | Qué comprueba |
 |---|---|
-| `scripts/smoke_test.sh` | Que todos los servicios estén sanos y los endpoints principales respondan a través de nginx (sin `--no-up`, también levanta el sistema) |
+| `scripts/smoke_test.sh` | Que todos los servicios estén sanos y los endpoints principales respondan a través de nginx (usar `--no-up` tras un cold start o subir `SMOKE_WAIT_SECONDS`, cuyo default es 900 s) |
 | `scripts/check_network_isolation.sh` | Que el frontend no resuelva ni alcance a Mongo y sí al gateway |
 | `scripts/resilience_test.py` | Que ningún voto se pierda con el worker caído y RabbitMQ reiniciado |
 | `scripts/bench_latency.py` | Latencia p95 de recomendaciones y similares, medida a través de nginx |
+| `docker compose run --rm recommender python -m app.eval` | Evaluación offline reproducible del recomendador (tabla comparativa de estrategias, RMSE y MAE) |
