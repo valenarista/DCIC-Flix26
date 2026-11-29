@@ -4,6 +4,7 @@ import { ApiError } from "../../api/http";
 import type { ChatStreamEvent, SystemStatus } from "../../api/types";
 import { FeatureGate } from "../../components/FeatureGate";
 import { buildChatHistory, chatInputProblem, type ChatMessage } from "../../lib/chat";
+import { useChatControl } from "../../state/chat";
 import { useSystemStatus } from "../../state/status";
 import { useActiveUser } from "../../state/user";
 import { ChatComposer } from "./ChatComposer";
@@ -37,6 +38,7 @@ function ChatLocked({ status }: { status: SystemStatus | null }) {
 export function ChatWidget() {
   const { user } = useActiveUser();
   const { status } = useSystemStatus();
+  const { registerAskHandler } = useChatControl();
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -191,6 +193,23 @@ export function ChatWidget() {
   };
 
   const chatEnabled = Boolean(status?.features.chat);
+  const sendPromptRef = useRef(sendPrompt);
+  const chatEnabledRef = useRef(chatEnabled);
+
+  useEffect(() => {
+    sendPromptRef.current = sendPrompt;
+    chatEnabledRef.current = chatEnabled;
+  });
+
+  useEffect(() => {
+    registerAskHandler((prompt: string) => {
+      setOpen(true);
+      if (chatEnabledRef.current) {
+        void sendPromptRef.current(prompt);
+      }
+    });
+    return () => registerAskHandler(null);
+  }, [registerAskHandler]);
 
   return (
     <div className="fixed bottom-5 right-5 z-40 flex flex-col items-end gap-3">

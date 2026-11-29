@@ -15,19 +15,48 @@ export function SearchBox() {
   // Lo escrito y todavía no reflejado en la URL; null cuando manda la URL.
   const [draft, setDraft] = useState<string | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   if (draft !== null && draft === urlQuery) setDraft(null);
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "/" || event.ctrlKey || event.metaKey || event.altKey) return;
+      const target = event.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      inputRef.current?.focus();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   const search = (q: string) => {
     window.clearTimeout(timer.current);
     navigate(homeUrl(q.trim()), { replace: true });
   };
 
+  const value = draft ?? urlQuery;
+
   const onSubmit = (event: FormEvent) => {
     event.preventDefault();
-    search(draft ?? urlQuery);
+    search(value);
+  };
+
+  const clear = () => {
+    setDraft("");
+    search("");
+    inputRef.current?.focus();
   };
 
   return (
@@ -48,18 +77,36 @@ export function SearchBox() {
         <path strokeLinecap="round" d="m13.5 13.5 3.5 3.5" />
       </svg>
       <input
+        ref={inputRef}
         type="search"
         aria-label="Buscar películas por título"
         placeholder="Buscar por título"
-        value={draft ?? urlQuery}
+        value={value}
         onChange={(event) => {
           const text = event.target.value;
           setDraft(text);
           window.clearTimeout(timer.current);
           timer.current = window.setTimeout(() => search(text), TYPING_DELAY_MS);
         }}
-        className="w-full rounded-sm border border-edge bg-panel/90 py-1.5 pl-9 pr-3 text-sm transition-colors placeholder:text-fog hover:border-fog/70 focus:border-tungsten"
+        className="w-full rounded-sm border border-edge bg-panel/90 py-1.5 pl-9 pr-9 text-sm transition-colors placeholder:text-fog hover:border-fog/70 focus:border-tungsten"
       />
+      {value ? (
+        <button
+          type="button"
+          aria-label="Limpiar búsqueda"
+          onClick={clear}
+          className="absolute right-2 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded-sm text-xs text-fog transition-colors hover:bg-edge hover:text-bone"
+        >
+          ✕
+        </button>
+      ) : (
+        <kbd
+          aria-hidden="true"
+          className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 rounded-sm border border-edge bg-ink px-1.5 py-0.5 font-mono text-[10px] text-fog transition-opacity group-focus-within:opacity-0 sm:inline-flex"
+        >
+          /
+        </kbd>
+      )}
     </form>
   );
 }

@@ -53,10 +53,17 @@ export function ChatMessages({ messages, onRetry, onSelectSuggestion }: ChatMess
           <div key={message.id} className="animate-fade-up space-y-2.5">
             {message.streaming && !message.content && (
               <div className="flex items-center gap-2 rounded-sm border border-edge bg-ink px-3 py-2 text-xs text-fog">
-                <span
-                  aria-hidden="true"
-                  className="h-2 w-2 animate-pulse rounded-full bg-tungsten motion-reduce:animate-none"
-                />
+                <span aria-hidden="true" className="inline-flex items-center gap-1">
+                  <span className="typing-dot h-1.5 w-1.5 rounded-full bg-tungsten" />
+                  <span
+                    className="typing-dot h-1.5 w-1.5 rounded-full bg-tungsten"
+                    style={{ animationDelay: "160ms" }}
+                  />
+                  <span
+                    className="typing-dot h-1.5 w-1.5 rounded-full bg-tungsten"
+                    style={{ animationDelay: "320ms" }}
+                  />
+                </span>
                 <span>{stageLabel(message.stage)}</span>
               </div>
             )}
