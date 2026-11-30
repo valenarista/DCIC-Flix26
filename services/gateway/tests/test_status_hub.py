@@ -79,7 +79,7 @@ async def test_ready_state_with_a_live_recommender_is_ready():
 
 
 async def test_ready_state_with_a_dead_recommender_is_degraded_but_usable():
-    hub = StatusHub(FakeDatabase(READY), recommender(responds=False))
+    hub = StatusHub(FakeDatabase(READY), recommender(responds=False), startup_grace_s=0)
 
     status = await hub.refresh()
 
@@ -87,6 +87,65 @@ async def test_ready_state_with_a_dead_recommender_is_degraded_but_usable():
     assert status.features.recommendations
     assert status.features.interactions
     assert "populares" in status.message
+
+
+async def test_warm_start_shows_the_model_loading_instead_of_degraded():
+    hub = StatusHub(FakeDatabase(READY), recommender(responds=False))
+
+    status = await hub.refresh()
+
+    assert status.phase is Phase.INDEXING
+    assert status.message == "Cargando el motor de recomendaciones"
+    assert not status.features.recommendations
+
+
+async def test_warm_start_turns_ready_as_soon_as_the_recommender_answers():
+    calls = {"responds": False}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not calls["responds"]:
+            raise httpx.ConnectError("refused", request=request)
+        return httpx.Response(200)
+
+    client = httpx.AsyncClient(
+        base_url="http://recommender", transport=httpx.MockTransport(handler)
+    )
+    hub = StatusHub(FakeDatabase(READY), client, poll_interval_s=60, degraded_poll_interval_s=0.01)
+    await hub.start(FakeChannel())
+    try:
+        async with hub.subscribe() as updates:
+            assert updates.get_nowait().phase is Phase.INDEXING
+            calls["responds"] = True
+            status = await asyncio.wait_for(updates.get(), 1)
+        assert status.phase is Phase.READY
+    finally:
+        await hub.stop()
+
+
+async def test_a_recommender_that_answered_once_and_dies_is_degraded_right_away():
+    calls = {"responds": True}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if not calls["responds"]:
+            raise httpx.ConnectError("refused", request=request)
+        return httpx.Response(200)
+
+    client = httpx.AsyncClient(
+        base_url="http://recommender", transport=httpx.MockTransport(handler)
+    )
+    hub = StatusHub(FakeDatabase(READY), client)
+
+    assert (await hub.refresh()).phase is Phase.READY
+    calls["responds"] = False
+    assert (await hub.refresh()).phase is Phase.DEGRADED
+
+
+async def test_a_recommender_still_down_after_the_grace_period_is_degraded():
+    hub = StatusHub(FakeDatabase(READY), recommender(responds=False), startup_grace_s=0.01)
+
+    assert (await hub.refresh()).phase is Phase.INDEXING
+    await asyncio.sleep(0.02)
+    assert (await hub.refresh()).phase is Phase.DEGRADED
 
 
 async def test_recommender_is_only_probed_when_the_state_says_ready():
@@ -190,7 +249,13 @@ async def test_degraded_polls_faster_until_the_recommender_answers():
     client = httpx.AsyncClient(
         base_url="http://recommender", transport=httpx.MockTransport(handler)
     )
-    hub = StatusHub(FakeDatabase(READY), client, poll_interval_s=60, degraded_poll_interval_s=0.01)
+    hub = StatusHub(
+        FakeDatabase(READY),
+        client,
+        poll_interval_s=60,
+        degraded_poll_interval_s=0.01,
+        startup_grace_s=0,
+    )
     await hub.start(FakeChannel())
     try:
         async with hub.subscribe() as updates:
