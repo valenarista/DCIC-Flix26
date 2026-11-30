@@ -6,7 +6,7 @@ import { Pagination } from "../../components/Pagination";
 import { QueryError } from "../../components/QueryError";
 import { Skeleton } from "../../components/Skeleton";
 import { Stars } from "../../components/Stars";
-import { formatDate } from "../../lib/format";
+import { formatDate, userInitials } from "../../lib/format";
 import type { TargetLang } from "../../lib/translate";
 import { TranslationNote, useTranslatedText } from "../translate/translation";
 
@@ -67,24 +67,36 @@ function ReviewItem({ review, lang }: { review: Review; lang: TargetLang | null 
 
   return (
     <li className="py-5" aria-busy={state === "pending"}>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <h3 className="font-semibold">{review.user_name}</h3>
-        {review.rating === null ? (
-          <span className="text-sm text-fog">Sin calificación</span>
-        ) : (
-          <Stars rating={review.rating} />
-        )}
-        {review.rating_source === "llm" && <Badge tone="warn">Calificación estimada por IA</Badge>}
-        {review.source === "user" && <Badge tone="ok">Nueva</Badge>}
-        <span className="ml-auto text-sm text-fog">{formatDate(review.date)}</span>
+      <div className="flex items-start gap-3">
+        <span
+          aria-hidden="true"
+          className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-edge bg-panel text-xs font-bold text-bone"
+        >
+          {userInitials(review.user_name)}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h3 className="font-semibold">{review.user_name}</h3>
+            {review.rating === null ? (
+              <span className="text-sm text-fog">Sin calificación</span>
+            ) : (
+              <Stars rating={review.rating} />
+            )}
+            {review.rating_source === "llm" && (
+              <Badge tone="warn">Calificación estimada por IA</Badge>
+            )}
+            {review.source === "user" && <Badge tone="ok">Nueva</Badge>}
+            <span className="ml-auto text-sm text-fog">{formatDate(review.date)}</span>
+          </div>
+          <p
+            lang={state === "translated" ? (lang ?? undefined) : undefined}
+            className={`mt-2 max-w-prose leading-relaxed ${text ? "" : "italic text-fog"} ${state === "pending" ? "opacity-60" : ""}`}
+          >
+            {text || "Sin comentario."}
+          </p>
+          <TranslationNote translation={translation} />
+        </div>
       </div>
-      <p
-        lang={state === "translated" ? (lang ?? undefined) : undefined}
-        className={`mt-2 max-w-prose leading-relaxed ${text ? "" : "italic text-fog"} ${state === "pending" ? "opacity-60" : ""}`}
-      >
-        {text || "Sin comentario."}
-      </p>
-      <TranslationNote translation={translation} />
     </li>
   );
 }

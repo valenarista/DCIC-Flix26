@@ -43,7 +43,7 @@ export function VoteForm({ existing, sending, error, onSubmit }: VoteFormProps) 
           value={text}
           onChange={(event) => setText(event.target.value)}
           placeholder="¿Qué te pareció?"
-          className="mt-1 w-full rounded-sm border border-edge bg-panel px-3 py-2 placeholder:text-fog"
+          className="mt-1 w-full rounded-sm border border-edge bg-panel px-3 py-2 transition-colors placeholder:text-fog focus:border-tungsten"
         />
         <p className="text-right text-xs text-fog">
           {text.trim().length} / {TEXT_MAX}
@@ -62,7 +62,7 @@ export function VoteForm({ existing, sending, error, onSubmit }: VoteFormProps) 
       <button
         type="submit"
         disabled={sending}
-        className="rounded-sm bg-bone px-4 py-2 font-semibold text-ink hover:bg-tungsten disabled:opacity-60"
+        className="rounded-sm bg-bone px-4 py-2 font-semibold text-ink transition-colors hover:bg-tungsten disabled:opacity-60"
       >
         {sending ? "Enviando…" : existing ? "Actualizar mi reseña" : "Publicar mi reseña"}
       </button>

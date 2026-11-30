@@ -6,7 +6,7 @@ interface PaginationProps {
   onChange: (page: number) => void;
 }
 
-const BUTTON = "min-w-9 rounded-sm px-2 py-1.5 text-sm";
+const BUTTON = "min-w-9 rounded-sm px-2 py-1.5 text-sm transition-colors";
 const STEP = `${BUTTON} text-bone hover:bg-edge disabled:text-fog/50 disabled:hover:bg-transparent`;
 
 export function Pagination({ page, totalPages, onChange }: PaginationProps) {

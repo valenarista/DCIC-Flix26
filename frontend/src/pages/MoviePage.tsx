@@ -15,12 +15,14 @@ import {
 } from "../features/translate/translation";
 import { VoteSection } from "../features/vote/VoteSection";
 import { formatDate, formatRuntime } from "../lib/format";
+import { posterHue } from "../lib/posterHue";
 import {
   shownLanguage,
   type Language,
   type LanguageOverride,
   type TargetLang,
 } from "../lib/translate";
+import { useChatControl } from "../state/chat";
 import { useLanguage } from "../state/language";
 import { useSystemStatus } from "../state/status";
 
@@ -33,9 +35,11 @@ export function MoviePage() {
   const { data: movie, error, isPending, refetch } = useMovie(movieId);
   const { language } = useLanguage();
   const { status } = useSystemStatus();
+  const { askChat } = useChatControl();
   // El toggle vale para la película en que se tocó: al pasar a otra manda el selector global.
   const [override, setOverride] = useState<(LanguageOverride & { movieId: string }) | null>(null);
   const enabled = status?.features.translation ?? false;
+  const chatEnabled = Boolean(status?.features.chat);
   const lang = shownLanguage(language, override?.movieId === movieId ? override : null, enabled);
 
   // Al pasar a una película similar se vuelve arriba. Con llaves: en navegadores nuevos
@@ -55,11 +59,27 @@ export function MoviePage() {
   // El id era de una copia fusionada por la curación: la URL pasa a la película canónica.
   if (movie.id !== movieId) return <Navigate to={`/movies/${movie.id}${search}`} replace />;
 
+  const hue = posterHue(movie.title);
+
   return (
-    <article>
+    <article key={movie.id} className="animate-fade-up">
       <title>{`${movie.title} | DCIC-Flix26`}</title>
-      <div className="grid gap-8 md:grid-cols-[18rem_1fr]">
-        <div className="w-52 max-w-full ring-1 ring-edge md:w-auto md:self-start">
+      <Link
+        to="/"
+        className="mb-6 inline-flex items-center gap-1.5 text-sm text-fog transition-colors hover:text-tungsten"
+      >
+        <span aria-hidden="true">←</span>
+        <span>Volver al catálogo</span>
+      </Link>
+      <div className="relative grid gap-8 md:grid-cols-[18rem_1fr]">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-x-4 -top-8 bottom-0 -z-10 opacity-80 sm:-inset-x-6"
+          style={{
+            background: `radial-gradient(ellipse 65% 85% at 18% 22%, hsl(${hue} 42% 24% / 0.28), transparent 72%)`,
+          }}
+        />
+        <div className="w-52 max-w-full overflow-hidden rounded-sm shadow-2xl shadow-black/60 ring-1 ring-edge md:w-auto md:self-start">
           <Poster key={movie.id} title={movie.title} year={movie.year} src={movie.poster} />
         </div>
         <Details key={movie.id} movie={movie} lang={lang}>
@@ -69,6 +89,33 @@ export function MoviePage() {
             enabled={enabled}
             onChange={(shown: Language) => setOverride({ movieId, global: language, shown })}
           />
+          <div className="mt-3">
+            <button
+              type="button"
+              disabled={!chatEnabled}
+              title={
+                chatEnabled
+                  ? undefined
+                  : "El chat cinéfilo se habilita cuando el catálogo y el modelo están listos"
+              }
+              onClick={() =>
+                askChat(
+                  `Contame brevemente qué hace especial a "${movie.title}" y recomendame películas parecidas del catálogo.`,
+                )
+              }
+              className="inline-flex items-center gap-2 rounded-sm border border-tungsten/50 bg-panel/80 px-3 py-1.5 text-sm font-semibold text-bone transition-colors hover:border-tungsten hover:bg-tungsten hover:text-ink disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-tungsten/50 disabled:hover:bg-panel/80 disabled:hover:text-bone"
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 20 20"
+                fill="currentColor"
+                className="h-4 w-4 shrink-0"
+              >
+                <path d="M3.5 4A1.5 1.5 0 0 0 2 5.5v7A1.5 1.5 0 0 0 3.5 14H6v2.75a.5.5 0 0 0 .82.38L10.6 14h5.9a1.5 1.5 0 0 0 1.5-1.5v-7A1.5 1.5 0 0 0 16.5 4h-13Z" />
+              </svg>
+              <span>Preguntar en el chat sobre esta película</span>
+            </button>
+          </div>
         </Details>
       </div>
       <SimilarSection movieId={movie.id} />
@@ -86,15 +133,25 @@ interface DetailsProps {
 
 function Details({ movie, lang, children }: DetailsProps) {
   const { rating, votes } = movie.imdb;
+  const meta = [
+    movie.year !== null ? String(movie.year) : null,
+    movie.runtime !== null ? formatRuntime(movie.runtime) : null,
+    movie.rated ? `Clasificación ${movie.rated}` : null,
+  ].filter((part): part is string => part !== null);
 
   return (
     <div className="min-w-0">
       <h1 className="display text-5xl sm:text-7xl">{movie.title}</h1>
-      <p className="mt-3 flex flex-wrap gap-x-5 text-fog">
-        {movie.year !== null && <span>{movie.year}</span>}
-        {movie.runtime !== null && <span>{formatRuntime(movie.runtime)}</span>}
-        {movie.rated && <span>Clasificación {movie.rated}</span>}
-      </p>
+      {meta.length > 0 && (
+        <p className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-fog">
+          {meta.map((item, index) => (
+            <span key={item} className="inline-flex items-center gap-2.5">
+              {index > 0 && <span aria-hidden="true">·</span>}
+              <span>{item}</span>
+            </span>
+          ))}
+        </p>
+      )}
       {rating !== null && (
         <p className="mt-3">
           <span className="text-xl font-semibold text-tungsten">★ {rating.toFixed(1)}</span>
@@ -110,13 +167,30 @@ function Details({ movie, lang, children }: DetailsProps) {
             <li key={genre}>
               <Link
                 to={`/?genre=${encodeURIComponent(genre)}`}
-                className="inline-block rounded-sm border border-edge px-2 py-0.5 text-sm hover:border-tungsten"
+                className="inline-block rounded-sm border border-edge bg-panel/60 px-2.5 py-0.5 text-sm transition-colors hover:border-tungsten hover:bg-tungsten/10 hover:text-tungsten"
               >
                 {genre}
               </Link>
             </li>
           ))}
         </ul>
+      )}
+      {movie.awards.text && (
+        <p className="mt-4 inline-flex items-center gap-2 rounded-sm border border-tungsten/25 bg-tungsten/5 px-3 py-1.5 text-sm text-bone/95">
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 20 20"
+            fill="currentColor"
+            className="h-4 w-4 shrink-0 text-tungsten"
+          >
+            <path
+              fillRule="evenodd"
+              d="M10 1a.75.75 0 0 1 .68.43l2.06 4.44 4.86.6a.75.75 0 0 1 .42 1.29l-3.58 3.34.93 4.81a.75.75 0 0 1-1.1.8L10 14.34l-4.27 2.37a.75.75 0 0 1-1.1-.8l.93-4.81-3.58-3.34a.75.75 0 0 1 .42-1.29l4.86-.6L9.32 1.43A.75.75 0 0 1 10 1Z"
+              clipRule="evenodd"
+            />
+          </svg>
+          <span>{movie.awards.text}</span>
+        </p>
       )}
       {children}
       <Plot text={movie.fullplot ?? movie.plot} lang={lang} />
@@ -163,7 +237,6 @@ function Credits({ movie }: { movie: Movie }) {
     ["Países", movie.countries.join(", ")],
     ["Idiomas", movie.languages.join(", ")],
     ["Estreno", movie.released ? formatDate(movie.released) : ""],
-    ["Premios", movie.awards.text ?? ""],
   ];
 
   return (

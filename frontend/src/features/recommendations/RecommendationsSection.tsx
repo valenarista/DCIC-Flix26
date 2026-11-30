@@ -1,4 +1,5 @@
 import { useRecommendations } from "../../api/catalog";
+import { FeaturedMovie } from "../../components/FeaturedMovie";
 import { FeatureGate } from "../../components/FeatureGate";
 import { MovieCarousel } from "../../components/MovieCarousel";
 import { QueryError } from "../../components/QueryError";
@@ -37,17 +38,28 @@ function Recommendations({ userId, userName }: { userId: string; userName: strin
   if (isPending) return <CarouselSkeleton />;
   if (error) return <QueryError error={error} onRetry={() => void refetch()} />;
 
+  const [featured, ...rest] = data.items;
+
   return (
-    <>
+    <div className="space-y-6">
       {data.fallback && (
-        <p className="mb-4 max-w-prose text-sm text-fog">
+        <p className="max-w-prose text-sm text-fog">
           Todavía no tenemos historial de {userName}: te mostramos las más populares.
         </p>
       )}
-      <MovieCarousel
-        label={`Recomendadas para ${userName}`}
-        items={data.items.map((item) => ({ movie: item.movie, caption: item.explanation }))}
-      />
-    </>
+      {featured && (
+        <FeaturedMovie
+          movie={featured.movie}
+          eyebrow={data.fallback ? "Popular en el catálogo" : `Destacada para ${userName}`}
+          caption={featured.explanation}
+        />
+      )}
+      {rest.length > 0 && (
+        <MovieCarousel
+          label={`Recomendadas para ${userName}`}
+          items={rest.map((item) => ({ movie: item.movie, caption: item.explanation }))}
+        />
+      )}
+    </div>
   );
 }

@@ -46,7 +46,7 @@ export function ChatComposer({
         onKeyDown={handleKeyDown}
         disabled={streaming}
         placeholder="Pedí una recomendación o compará películas…"
-        className="w-full resize-none rounded-sm border border-edge bg-ink px-3 py-2 text-sm text-bone placeholder:text-fog disabled:opacity-60"
+        className="w-full resize-none rounded-sm border border-edge bg-ink px-3 py-2 text-sm text-bone transition-colors placeholder:text-fog focus:border-tungsten disabled:opacity-60"
       />
       {errorText && (
         <p role="alert" className="mt-1.5 text-xs text-alert">
@@ -63,7 +63,7 @@ export function ChatComposer({
           <button
             type="button"
             onClick={onStop}
-            className="rounded-sm border border-edge px-3 py-1.5 text-xs font-semibold text-bone hover:border-alert hover:text-alert"
+            className="rounded-sm border border-edge px-3 py-1.5 text-xs font-semibold text-bone transition-colors hover:border-alert hover:text-alert"
           >
             Detener
           </button>
@@ -71,7 +71,7 @@ export function ChatComposer({
           <button
             type="submit"
             disabled={!value.trim()}
-            className="rounded-sm bg-bone px-3 py-1.5 text-xs font-semibold text-ink hover:bg-tungsten disabled:opacity-50"
+            className="rounded-sm bg-bone px-3 py-1.5 text-xs font-semibold text-ink transition-colors hover:bg-tungsten disabled:opacity-50"
           >
             Enviar
           </button>

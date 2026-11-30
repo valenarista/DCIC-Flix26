@@ -3,7 +3,7 @@ import { queryString } from "../api/http";
 import type { AuditRun, SystemStatus } from "../api/types";
 import { formatPercent, formatSeconds, ruleRows, runSeconds } from "./audit";
 import { initialStatusState, statusReducer } from "../state/statusReducer";
-import { formatDate, formatRuntime } from "./format";
+import { formatDate, formatRuntime, userInitials } from "./format";
 import { pollInterval, rejectionMessage, TEXT_MAX, voteProblem } from "./vote";
 import { pageWindow } from "./pageWindow";
 import { posterHue } from "./posterHue";
@@ -114,6 +114,13 @@ describe("formatos", () => {
 
   it("avisa cuando no hay fecha", () => {
     expect(formatDate(null)).toBe("Sin fecha");
+  });
+
+  it("extrae iniciales del nombre de usuario", () => {
+    expect(userInitials("Leo Roberts")).toBe("LR");
+    expect(userInitials("Ana Maria Perez")).toBe("AP");
+    expect(userInitials("Madonna")).toBe("MA");
+    expect(userInitials("   ")).toBe("?");
   });
 });
 

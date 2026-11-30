@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { useUserSearch } from "../api/catalog";
 import type { UserSummary } from "../api/types";
 import { useDebouncedValue } from "../hooks/useDebouncedValue";
+import { userInitials } from "../lib/format";
 import { useActiveUser } from "../state/user";
 
 const SEARCH_DELAY_MS = 250;
@@ -63,14 +64,33 @@ export function UserSelect() {
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((value) => !value)}
-        className="flex items-center gap-2 rounded-sm border border-edge px-3 py-1.5 text-sm hover:border-fog"
+        className="flex items-center gap-2 rounded-sm border border-edge bg-panel/80 px-3 py-1.5 text-sm transition-colors hover:border-fog"
       >
-        <span className="text-fog">Perfil</span>
+        {user ? (
+          <span
+            aria-hidden="true"
+            className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-tungsten/15 text-[10px] font-bold text-tungsten"
+          >
+            {userInitials(user.user_name)}
+          </span>
+        ) : (
+          <span className="text-fog">Perfil</span>
+        )}
         <span className="font-semibold">{user ? user.user_name : "Elegir usuario"}</span>
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.75"
+          className={`h-3.5 w-3.5 shrink-0 text-fog transition-transform duration-150 motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
+        >
+          <path strokeLinecap="round" strokeLinejoin="round" d="m4 6 4 4 4-4" />
+        </svg>
       </button>
 
       {open && (
-        <div className="absolute right-0 z-30 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-sm border border-edge bg-panel p-2">
+        <div className="animate-panel-in absolute right-0 z-30 mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-sm border border-edge bg-panel p-2 shadow-2xl shadow-black/60">
           <input
             ref={input}
             type="search"
@@ -87,7 +107,7 @@ export function UserSelect() {
               setActive(0);
             }}
             onKeyDown={onKeyDown}
-            className="w-full rounded-sm border border-edge bg-ink px-3 py-2 text-sm placeholder:text-fog"
+            className="w-full rounded-sm border border-edge bg-ink px-3 py-2 text-sm transition-colors placeholder:text-fog focus:border-tungsten"
           />
           <ul
             id={listId}
@@ -103,7 +123,7 @@ export function UserSelect() {
                 aria-selected={candidate.user_id === user?.user_id}
                 onClick={() => choose(candidate)}
                 onMouseMove={() => setActive(index)}
-                className={`cursor-pointer rounded-sm px-3 py-2 text-sm ${index === active ? "bg-edge" : ""}`}
+                className={`cursor-pointer rounded-sm px-3 py-2 text-sm transition-colors ${index === active ? "bg-edge" : ""}`}
               >
                 <span className="block font-semibold">{candidate.user_name}</span>
                 <span className="block text-xs text-fog">
@@ -120,7 +140,7 @@ export function UserSelect() {
             <button
               type="button"
               onClick={() => choose(null)}
-              className="mt-1 w-full rounded-sm px-3 py-2 text-left text-sm text-fog hover:bg-edge hover:text-bone"
+              className="mt-1 w-full rounded-sm px-3 py-2 text-left text-sm text-fog transition-colors hover:bg-edge hover:text-bone"
             >
               Dejar de usar este perfil
             </button>
