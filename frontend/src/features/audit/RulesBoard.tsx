@@ -51,6 +51,13 @@ function RuleCard({ row, onSelect }: { row: RuleRow; onSelect: (rule: string) =>
           Además de los nulos del crudo, recibe los ratings inválidos que R06 deja vacíos.
         </span>
       )}
+      {row.removedEarlier > 0 && (
+        <span className="mt-2 block text-xs text-fog">
+          {row.removedEarlier === 1
+            ? "1 ya la había eliminado otra regla antes de llegar a esta."
+            : `${row.removedEarlier.toLocaleString("es-AR")} ya las había eliminado otra regla antes de llegar a esta.`}
+        </span>
+      )}
       {row.actions.length > 1 && (
         <span className="mt-2 block text-xs text-fog">
           {row.actions
