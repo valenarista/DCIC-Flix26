@@ -12,8 +12,8 @@ docker compose up --build
 
 La interfaz queda en <http://localhost:8080>.
 
-- **Primer arranque (cold start):** carga el dataset en Mongo, descarga el modelo del LLM (`llama3.2:3b`, ~2 GB) y corre la curación completa. Mientras tanto el catálogo se puede navegar y un banner muestra el progreso. Las recomendaciones y los votos se habilitan solos al terminar, sin recargar la página. En la máquina de desarrollo (Ryzen 7 5700 de 8 núcleos, sin GPU) llegó a `READY` en **27,4 min**: ~1 min para cargar el dataset y descargar el modelo, 25,5 min de imputación con el LLM y 45 s de entrenamiento del recomendador. Con menos núcleos tarda más, porque la imputación corre en CPU.
-- **Arranques siguientes (warm start):** con los volúmenes ya creados no se repite nada. El sistema llega a `READY` en 8 a 9 s.
+- **Primer arranque (cold start):** carga el dataset en Mongo, descarga el modelo del LLM (`llama3.2:3b`, ~2 GB) y corre la curación completa. Mientras tanto el catálogo se puede navegar y un banner muestra el progreso. Las recomendaciones y los votos se habilitan solos al terminar, sin recargar la página. En la máquina de desarrollo (Ryzen 7 5700 de 8 núcleos, sin GPU) llegó a `READY` en **27,4 min**: ~1 min para cargar el dataset y descargar el modelo, 25,5 min de imputación con el LLM y 45 s de entrenamiento del recomendador. En la prueba en clon limpio del 30/11 (misma máquina, sin caché de build, sin `.env` y sin el modelo descargado) tardó **59 min**: 4,7 min de build y descarga del modelo, 52,7 min de imputación y 1,3 min de entrenamiento. Con menos núcleos tarda más, porque la imputación corre en CPU.
+- **Arranques siguientes (warm start):** con los volúmenes ya creados no se repite nada. El sistema llega a `READY` en 8 a 9 s (8,2–9,0 s en cinco corridas seguidas del clon limpio).
 - **Volver al estado inicial:** `docker compose down -v` borra los volúmenes; el próximo `up` es un cold start completo.
 
 Memoria: con todo levantado y el modelo cargado, el sistema ocupa ~5,9 GiB (4,7 GiB son de Ollama). Conviene darle a Docker al menos 8 GB.
@@ -110,7 +110,7 @@ El estado vive en un documento `system_state` de Mongo, que es la fuente de verd
 | Fase | Cuándo | Qué se habilita |
 |---|---|---|
 | `CURATING` | La curación no terminó | Solo navegar: catálogo, carátulas, sinopsis y reseñas previas |
-| `INDEXING` | Catálogo limpio, recomendador entrenando | Navegar y traducir |
+| `INDEXING` | Catálogo limpio, recomendador entrenando (o cargando el modelo en un warm start) | Navegar y traducir |
 | `READY` | Recomendador listo para el catálogo publicado | Todo |
 | `DEGRADED` | El recomendador no responde | Todo; las recomendaciones caen a las más populares |
 
@@ -118,7 +118,7 @@ Las restricciones valen en la interfaz y en la API: un voto o una recomendación
 
 **Cold start.** El initdb de Mongo carga el dataset y crea los usuarios. El curator detecta que no hay catálogo limpio y corre la curación; mientras tanto el gateway sirve el catálogo crudo con un adaptador tolerante. Al publicar, el curator emite `catalog.cleaned`, el recommender entrena y marca `ready`, y la interfaz se desbloquea sola.
 
-**Warm start.** El curator ve la curación hecha con la misma versión de reglas y termina sin reprocesar. El recommender carga el modelo del volumen en lugar de reentrenar. Para que el arranque sea rápido, los healthchecks se repiten cada 1 s mientras el servicio arranca, y los servicios Python no esperan a que RabbitMQ esté sano: arrancan en paralelo y reintentan la conexión hasta que el broker abre.
+**Warm start.** El curator ve la curación hecha con la misma versión de reglas y termina sin reprocesar. El recommender carga el modelo del volumen en lugar de reentrenar. Para que el arranque sea rápido, los healthchecks se repiten cada 1 s mientras el servicio arranca, y los servicios Python no esperan a que RabbitMQ esté sano: arrancan en paralelo y reintentan la conexión hasta que el broker abre. Si el gateway arranca antes de que el recomendador abra el puerto, durante los primeros 15 s muestra `INDEXING` ("Cargando el motor de recomendaciones") en lugar de `DEGRADED`: un recomendador que todavía no respondió nunca se está cargando, no está caído.
 
 ## Mensajería
 
@@ -242,23 +242,24 @@ El catálogo limpio tiene 19.141 películas, 60.206 reseñas y 2.000 usuarios: u
 
 | Estrategia | Precision@10 | Recall@10 | NDCG@10 | Cobertura | Diversidad |
 |---|---|---|---|---|---|
-| azar | 0,0001 | 0,0004 | 0,0002 | 63,20 % | 0,990 |
-| popularidad | 0,0015 | 0,0043 | 0,0030 | 0,06 % | 0,962 |
-| contenido | 0,0007 | 0,0028 | 0,0016 | 28,32 % | 0,864 |
-| svd | 0,0017 | 0,0048 | 0,0035 | 0,18 % | 0,989 |
-| híbrido sin MMR | 0,0013 | 0,0039 | 0,0030 | 19,87 % | 0,897 |
-| **híbrido** | **0,0012** | **0,0038** | **0,0029** | **19,07 %** | **0,956** |
+| azar | 0,0002 | 0,0004 | 0,0003 | 63,51 % | 0,990 |
+| popularidad | 0,0015 | 0,0046 | 0,0034 | 0,06 % | 0,962 |
+| contenido | 0,0006 | 0,0025 | 0,0015 | 28,09 % | 0,864 |
+| svd | 0,0016 | 0,0045 | 0,0034 | 0,12 % | 0,992 |
+| híbrido sin MMR | 0,0014 | 0,0038 | 0,0030 | 19,65 % | 0,896 |
+| **híbrido** | **0,0012** | **0,0035** | **0,0028** | **18,98 %** | **0,956** |
 
-| Predicción de rating (11.646 pares) | RMSE | MAE |
+| Predicción de rating (12.042 pares) | RMSE | MAE |
 |---|---|---|
-| media global | 0,8895 | 0,7505 |
-| **SVD** | **0,7789** | **0,5857** |
+| media global | 0,8971 | 0,7558 |
+| **SVD** | **0,7834** | **0,5882** |
 
-Con 0,15 % de densidad, SVD mejora con claridad el error de rating (`RMSE 0,7789` vs. `0,8895`) pero en top-10 colapsa a 0,18 % del catálogo (y popularidad a 0,06 %). El híbrido mantiene NDCG@10 competitivo multiplicando la cobertura ×100 sobre SVD (`19,07 %`), y MMR sube la diversidad intra-lista de `0,897` a `0,956` casi sin pérdida de NDCG. *(Medido sobre 46.523 reseñas de entrenamiento, 11.646 de test y 1.906 usuarios con al menos una relevante `rating ≥ 4`; la corrida medida usó el catálogo limpio con 96,5 % de reseñas calificadas y `L01_TEXT_LIMIT=20` en entorno local, y el comando anterior reproduce la tabla sobre cualquier corrida completa).*
+Con 0,15 % de densidad, SVD mejora con claridad el error de rating (`RMSE 0,7834` vs. `0,8971`) pero en top-10 colapsa a 0,12 % del catálogo (y popularidad a 0,06 %). El híbrido mantiene NDCG@10 competitivo multiplicando la cobertura más de ×150 sobre SVD (`18,98 %`), y MMR sube la diversidad intra-lista de `0,896` a `0,956` casi sin pérdida de NDCG. *(Medido en la prueba en clon limpio del 30/11, sobre la curación completa con L01 imputando las 2.130 reseñas sin rating: 48.164 reseñas de entrenamiento, 12.042 de test y 1.924 usuarios con al menos una relevante `rating ≥ 4`. El comando anterior reproduce la tabla sobre cualquier corrida completa).*
 
 **Latencia (`python scripts/bench_latency.py`, 500 requests por endpoint vía nginx, objetivo p95 < 100 ms):**
 - Máquina de desarrollo (Ryzen 7 5700): p95 **5,2 ms** en recomendaciones por usuario y **6,5 ms** en similares.
 - Notebook (Ryzen 5 4500U, Docker/WSL2): p95 **23,9 ms** en recomendaciones por usuario y **11,6 ms** en similares (0 errores).
+- Clon limpio en la máquina de desarrollo, tras el cold start: p95 **6,2 ms** y **6,5 ms** (0 errores).
 
 ## Traducción multilingüe
 
