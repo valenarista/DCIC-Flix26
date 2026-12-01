@@ -79,6 +79,31 @@ def test_ready_state_with_a_dead_recommender_is_degraded_but_usable():
     assert status.features.interactions
 
 
+def test_a_recommender_that_has_not_answered_yet_is_loading_not_degraded():
+    state = make_state(
+        curation={"status": "done"},
+        recommender={"status": "ready", "catalog_version": "cur-1"},
+        active="clean",
+        version="cur-1",
+    )
+
+    status = build_status(state, recommender_alive=None)
+
+    assert status.phase is Phase.INDEXING
+    assert status.message == "Cargando el motor de recomendaciones"
+
+
+def test_retraining_for_a_new_catalog_still_says_training():
+    state = make_state(
+        curation={"status": "done"},
+        recommender={"status": "ready", "catalog_version": "cur-0"},
+        active="clean",
+        version="cur-1",
+    )
+
+    assert build_status(state).message == "Entrenando el motor de recomendaciones"
+
+
 def test_a_dead_recommender_does_not_change_phases_before_ready():
     state = make_state(curation={"status": "done"}, active="clean", version="cur-1")
 

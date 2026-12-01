@@ -6,6 +6,7 @@ todos los clientes conectados, así 100 pestañas abiertas no son 100 lecturas a
 
 import asyncio
 import logging
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
 from uuid import uuid4
@@ -25,6 +26,10 @@ POLL_INTERVAL_S = 5.0
 # `ready` de `system_state` es de la corrida anterior: con el sondeo de 5 s la interfaz
 # mostraba "El recomendador no responde" ~6 s en cada arranque.
 DEGRADED_POLL_INTERVAL_S = 1.0
+# Aun sondeando cada 1 s, si el primer sondeo caía justo antes de que el recomendador abriera
+# el puerto se veía un DEGRADED de ~1 s en uno de cada tres warm starts. Hasta que responda
+# por primera vez (y dentro de este margen) se muestra que el modelo se está cargando.
+STARTUP_GRACE_S = 15.0
 EVENT_KEYS = ("catalog.#", "curation.#", "recommender.#")
 
 logger = logging.getLogger(__name__)
@@ -38,11 +43,14 @@ class StatusHub:
         *,
         poll_interval_s: float = POLL_INTERVAL_S,
         degraded_poll_interval_s: float = DEGRADED_POLL_INTERVAL_S,
+        startup_grace_s: float = STARTUP_GRACE_S,
     ) -> None:
         self._db = db
         self._recommender = recommender
         self._poll_interval_s = poll_interval_s
         self._degraded_poll_interval_s = degraded_poll_interval_s
+        self._grace_ends_at = time.monotonic() + startup_grace_s
+        self._recommender_answered = False
         self._wake = asyncio.Event()
         self._subscribers: set[asyncio.Queue[StatusResponse]] = set()
         self._task: asyncio.Task[None] | None = None
@@ -80,20 +88,28 @@ class StatusHub:
                 logger.warning("status refresh failed", exc_info=True)
 
     def _interval(self) -> float:
-        if self.current is not None and self.current.phase is Phase.DEGRADED:
+        if self.current is not None and (
+            self.current.phase is Phase.DEGRADED or self._starting_up()
+        ):
             return self._degraded_poll_interval_s
         return self._poll_interval_s
 
     async def refresh(self) -> StatusResponse:
         state = await read_state(self._db)
-        alive = True
+        alive: bool | None = True
         if derive_phase(state) is Phase.READY:
             alive = await self._recommender_responds()
+            self._recommender_answered |= alive
+            if not alive and self._starting_up():
+                alive = None
         status = build_status(state, recommender_alive=alive)
         if status != self.current:
             self.current = status
             self._publish(status)
         return status
+
+    def _starting_up(self) -> bool:
+        return not self._recommender_answered and time.monotonic() < self._grace_ends_at
 
     async def _recommender_responds(self) -> bool:
         try:

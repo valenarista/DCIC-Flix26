@@ -59,12 +59,16 @@ FEATURES_BY_PHASE = {
 }
 
 
-def derive_phase(state: SystemState, recommender_alive: bool = True) -> Phase:
+def derive_phase(state: SystemState, recommender_alive: bool | None = True) -> Phase:
+    """`recommender_alive=None` es "todavía no respondió desde que arrancó el gateway": en un
+    warm start el modelo se está cargando, no está caído."""
     if state.curation.status != "done":
         return Phase.CURATING
     recommender = state.recommender
     if recommender.status == "ready" and recommender.catalog_version == state.catalog.version:
         # El flag `ready` puede ser de una corrida anterior: manda lo que responde ahora.
+        if recommender_alive is None:
+            return Phase.INDEXING
         return Phase.READY if recommender_alive else Phase.DEGRADED
     return Phase.INDEXING
 
@@ -75,6 +79,9 @@ def build_message(phase: Phase, state: SystemState) -> str:
     if phase is Phase.DEGRADED:
         return "El recomendador no responde: se muestran las películas más populares"
     if phase is Phase.INDEXING:
+        recommender = state.recommender
+        if recommender.status == "ready" and recommender.catalog_version == state.catalog.version:
+            return "Cargando el motor de recomendaciones"
         return "Entrenando el motor de recomendaciones"
     if state.curation.status == "failed":
         # El curator se relanza solo (`restart: on-failure`) y retoma desde la caché del LLM:
@@ -86,7 +93,7 @@ def build_message(phase: Phase, state: SystemState) -> str:
     return "Curando el catálogo"
 
 
-def build_status(state: SystemState, recommender_alive: bool = True) -> StatusResponse:
+def build_status(state: SystemState, recommender_alive: bool | None = True) -> StatusResponse:
     phase = derive_phase(state, recommender_alive)
     progress = state.curation.progress
     return StatusResponse(

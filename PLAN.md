@@ -944,7 +944,7 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 - [x] **M1** Frontend: layout, kit de componentes, catálogo con filtros y búsqueda, ficha, reseñas paginadas, selector de usuario, banner de estado.
 - [x] **M2** Formulario voto+reseña con estados pendiente/publicada y bloqueo por fase en UI y API. *(#22)*
 - [x] **M2** `check_network_isolation.sh`, `smoke_test.sh` y prueba de resiliencia de mensajes. *(`resilience_test.py`: 50 votos con el worker detenido y `rabbitmq` reiniciado con ellos en cola; los 50 quedan persistidos, sin duplicados ni DLQ, en 23 s. Los tres scripts pasan contra el stack)*
-- [ ] **M3** Pulido responsivo, warm start medido, prueba en clon limpio, secciones del README y diagramas.
+- [x] **M3** Pulido responsivo, warm start medido, prueba en clon limpio, secciones del README y diagramas. *(clon limpio del 30/11 sobre `29c8d7f`: cold start de 59 min, warm start de 8,2–9,0 s, las fases 1 a 5 de `docs/prueba-clon-limpio.md` pasan. Fix del DEGRADED de ~0,4 s en el warm start. Responsive verificado a 375 px. README con dos diagramas mermaid de arquitectura y redes)*
 
 ### 12.4 Contratos de integración entre integrantes
 
@@ -998,18 +998,18 @@ Si en la revisión de un hito alguien viene muy atrasado, se reasignan tareas de
 
 Se ejecuta completo en M3 y de nuevo el 07/12, siempre sobre un `git clone` limpio, sin `.env` y sin imágenes en caché. Protocolo paso a paso: [`docs/prueba-clon-limpio.md`](docs/prueba-clon-limpio.md).
 
-- [ ] `docker compose up --build` levanta todo sin ningún paso manual. Tiempo de cold start medido: ___ min. *(27,4 min en la máquina de desarrollo; falta en el clon limpio)*
-- [ ] Durante `CURATING`: catálogo, carátulas, sinopsis y reseñas previas navegables; banner visible; recomendaciones y votos bloqueados en la UI **y** en la API (`503 CATALOG_NOT_READY`).
-- [ ] Al terminar la curación, la UI se desbloquea sola, sin recargar.
-- [ ] Warm start (`docker compose down` + `up`): `READY` en menos de 10 s; el log del curator dice que no reprocesa. *(8,3–9,3 s en la máquina de desarrollo, tres corridas seguidas y sin pasar por DEGRADED; falta medirlo en el clon limpio. Ver `LIMITACIONES.md`)*
-- [ ] `docker compose down -v` + `up` vuelve a un cold start completo.
+- [x] `docker compose up --build` levanta todo sin ningún paso manual. Tiempo de cold start medido: **59 min** en el clon limpio (4,7 de build y modelo, 52,7 de L01, 1,3 de entrenamiento). *(27,4 min en una corrida anterior en la máquina de desarrollo con caché)*
+- [x] Durante `CURATING`: catálogo, carátulas, sinopsis y reseñas previas navegables; banner visible; recomendaciones y votos bloqueados en la UI **y** en la API (`503 CATALOG_NOT_READY`).
+- [x] Al terminar la curación, la UI se desbloquea sola, sin recargar.
+- [x] Warm start (`docker compose down` + `up`): `READY` en menos de 10 s; el log del curator dice que no reprocesa. *(8,2–9,0 s en cinco corridas del clon limpio, sin DEGRADED tras el fix del gateway. Ver `LIMITACIONES.md`)*
+- [x] `docker compose down -v` + `up` vuelve a un cold start completo.
 - [x] `check_network_isolation.sh` pasa: el frontend no resuelve ni alcanza `mongo`.
-- [ ] `bench_latency.py`: p95 < 100 ms en recomendaciones y similares, medido a través de nginx. *(5,2 y 6,5 ms después del cold start, en la máquina de desarrollo)*
+- [x] `bench_latency.py`: p95 < 100 ms en recomendaciones y similares, medido a través de nginx. *(6,2 y 6,5 ms en el clon limpio, 0 errores)*
 - [x] Resiliencia: con `ingest-worker` detenido se envían 50 votos; al relanzarlo hay 50 persistidos. Reiniciar `rabbitmq` con mensajes en cola no pierde ninguno. *(`scripts/resilience_test.py`)*
-- [ ] Integridad: 0 reseñas huérfanas, 0 duplicados `(user_id, movie_id)`, todos los tipos y rangos válidos (postcondiciones en `/audit`). *(0, 0 y 0 sin clasificar en los dos cold starts de la máquina de desarrollo)*
-- [ ] `/audit` accesible por URL directa, sin enlace en la navegación, con métricas macro y detalle.
-- [ ] README con todas las secciones que pide el enunciado (§9 del enunciado). *(secciones de C, A y B completas; falta verificación final en clon limpio)*
-- [ ] Limpieza de código: sin `TODO`, prints ni `console.log` olvidados; `deptry` y `knip` sin hallazgos; todas las imágenes con versión fijada.
+- [x] Integridad: 0 reseñas huérfanas, 0 duplicados `(user_id, movie_id)`, todos los tipos y rangos válidos (postcondiciones en `/audit`). *(0, 0 y 0 sin clasificar en el clon limpio: 19.141 películas y 60.206 reseñas)*
+- [x] `/audit` accesible por URL directa, sin enlace en la navegación, con métricas macro y detalle.
+- [x] README con todas las secciones que pide el enunciado (§9 del enunciado). *(tabla de evaluación y tiempos actualizados con la corrida del clon limpio)*
+- [x] Limpieza de código: sin `TODO`, prints ni `console.log` olvidados; `deptry` y `knip` sin hallazgos; todas las imágenes con versión fijada. *(CI verde en `29c8d7f`)*
 
 ---
 
