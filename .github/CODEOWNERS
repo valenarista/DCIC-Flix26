@@ -9,7 +9,7 @@
 /infra/ollama/                                      @AlejooGonzalez
 /services/gateway/app/routers/audit.py             @AlejooGonzalez
 /frontend/src/features/audit/                       @AlejooGonzalez
-/frontend/src/features/translation/                 @AlejooGonzalez
+/frontend/src/features/translate/                   @AlejooGonzalez
 
 # B — recomendación y chat
 /services/recommender/                              @valenarista
