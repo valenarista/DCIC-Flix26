@@ -16,15 +16,19 @@ function nextId(prefix: string): string {
 
 function ChatLocked({ status }: { status: SystemStatus | null }) {
   const progress = status?.curation.progress ?? null;
+  const failed = status?.curation.status === "failed";
+  const loadingModel = status?.phase === "INDEXING" && status.recommender.status === "ready";
   return (
     <div className="space-y-3 border-l-2 border-tungsten pl-4 text-sm">
       <p>
-        {status?.phase === "INDEXING"
-          ? "El chat cinéfilo se habilita apenas termine de entrenarse el recomendador."
-          : "El chat cinéfilo se habilita cuando terminan la curación del catálogo y el modelo."}
+        {loadingModel
+          ? "El chat cinéfilo se habilita apenas termine de cargarse el recomendador."
+          : status?.phase === "INDEXING"
+            ? "El chat cinéfilo se habilita apenas termine de entrenarse el recomendador."
+            : "El chat cinéfilo se habilita cuando terminan la curación del catálogo y el modelo."}
       </p>
       {progress !== null && (
-        <div className="progress-live">
+        <div className={failed ? undefined : "progress-live"}>
           <progress value={progress} max={1} aria-label="Avance de la curación" />
         </div>
       )}
