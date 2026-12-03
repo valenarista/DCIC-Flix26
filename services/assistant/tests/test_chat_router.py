@@ -4,7 +4,9 @@ from collections.abc import AsyncIterator
 
 import httpx
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from pymongo.errors import PyMongoError
 from tests.test_chat_retriever import (
     CATALOG,
     ID_DARK_CITY,
@@ -15,6 +17,7 @@ from tests.test_chat_retriever import (
 )
 
 from app.chat.pipeline import ChatService
+from app.errors import register_error_handlers
 from app.main import app
 from dcicflix_shared.contracts.assistant import MAX_CHAT_HISTORY
 from dcicflix_shared.llm import LlmClient
@@ -303,7 +306,43 @@ def test_chat_invalid_requests_are_rejected_with_422_before_calling_llm(body):
     response = _client_with(ollama).post("/chat", json=body)
 
     assert response.status_code == 422
+    assert response.json()["error"]["code"] == "VALIDATION_ERROR"
     assert ollama.requests == []
+
+
+def test_assistant_returns_standard_json_errors_for_404_and_500():
+    response = TestClient(app).get("/no-existe")
+    assert response.status_code == 404
+    assert response.json()["error"]["code"] == "NOT_FOUND"
+
+    broken_app = FastAPI()
+    register_error_handlers(broken_app)
+
+    @broken_app.get("/boom")
+    async def boom() -> None:
+        raise RuntimeError("boom")
+
+    crash = TestClient(broken_app, raise_server_exceptions=False).get("/boom")
+    assert crash.status_code == 500
+    assert crash.json()["error"]["code"] == "INTERNAL_ERROR"
+
+
+def test_chat_emits_catalog_unavailable_when_mongo_fails_on_genre_lookup():
+    class BrokenMovies:
+        async def distinct(self, _field: str) -> list[str]:
+            raise PyMongoError("mongo down")
+
+    class BrokenDb:
+        movies = BrokenMovies()
+
+    ollama = _FakeChatOllama("{}", [])
+    app.state.chat = ChatService(ollama.client(), BrokenDb(), _recommender_client())
+    response = TestClient(app).post("/chat", json={"message": "Recomendame un drama"})
+
+    assert response.status_code == 200
+    events = _parse_sse(response.text)
+    assert events[-1][0] == "error"
+    assert events[-1][1]["code"] == "CATALOG_UNAVAILABLE"
 
 
 def test_chat_emits_heartbeat_while_waiting_for_slow_llm():

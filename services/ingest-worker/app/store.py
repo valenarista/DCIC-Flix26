@@ -50,7 +50,9 @@ async def upsert_review(
         "source": "user",
         "interaction_id": str(submit.interaction_id),
     }
-    result = await db.reviews.update_one({**key, "date": {"$lt": occurred_at}}, {"$set": fields})
+    # Una reseña semilla con fecha futura (R07) no debe impedir que el usuario actualice su voto.
+    overwrite_filter = {**key, "$or": [{"date": {"$lt": occurred_at}}, {"source": "seed"}]}
+    result = await db.reviews.update_one(overwrite_filter, {"$set": fields})
     if result.matched_count:
         return UpsertOutcome.UPDATED
     try:
@@ -58,6 +60,11 @@ async def upsert_review(
             {"_id": str(ObjectId()), **key, "user_name": user_name, **fields}
         )
     except DuplicateKeyError:
+        # Con prefetch > 1 dos votos nuevos del mismo par pueden pasar ambos el primer update_one
+        # y chocar acá: si este mensaje es más nuevo que el recién insertado, lo reemplaza.
+        retry = await db.reviews.update_one(overwrite_filter, {"$set": fields})
+        if retry.matched_count:
+            return UpsertOutcome.UPDATED
         existing = await db.reviews.find_one(key, {"interaction_id": 1})
         if existing and existing.get("interaction_id") == fields["interaction_id"]:
             return UpsertOutcome.REDELIVERED

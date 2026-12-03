@@ -261,6 +261,9 @@ async def test_clean_catalog_is_served_once_it_is_published(clean_api):
     assert [movie["title"] for movie in by_title] == ["alien resurrection", "Heat"]
     assert (await clean_api.get("/api/genres")).json() == ["Crime", "Drama", "Horror"]
     assert (await clean_api.get("/api/movies?genre=Drama")).json()["total"] == 1
+    lowercase = (await clean_api.get("/api/movies?genre=drama")).json()
+    assert lowercase["total"] == 1
+    assert [movie["title"] for movie in lowercase["items"]] == ["Heat"]
     assert (await clean_api.get(f"/api/movies/{MATRIX}")).status_code == 404
     assert (await clean_api.get(f"/api/movies/{CLEAN_ONLY}")).json()["title"] == "Heat"
 

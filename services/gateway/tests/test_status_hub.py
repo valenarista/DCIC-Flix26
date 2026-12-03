@@ -304,9 +304,11 @@ def test_status_endpoint_serves_the_hub_status_and_openapi_lists_the_stream():
     hub = StatusHub(FakeDatabase(READY), recommender())
     hub.current = build_status(SystemState.model_validate({}))
     app.state.status_hub = hub
-    client = TestClient(app)
-
-    body = client.get("/api/status").json()
+    try:
+        client = TestClient(app)
+        body = client.get("/api/status").json()
+    finally:
+        app.state.status_hub = None
 
     assert body["phase"] == "CURATING"
     assert "text/event-stream" in str(app.openapi()["paths"]["/api/status/stream"])

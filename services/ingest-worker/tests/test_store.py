@@ -125,6 +125,58 @@ async def test_vote_over_a_seed_review_replaces_it(db):
     assert stored["_id"] == "5a9427648b0beebeb69579e7"
 
 
+async def test_vote_replaces_a_seed_review_even_with_a_future_date(db):
+    await db.reviews.update_one(
+        {"_id": "5a9427648b0beebeb69579e7"}, {"$set": {"date": T0 + timedelta(days=365)}}
+    )
+    submit = InteractionSubmit(
+        interaction_id=uuid4(),
+        user_id="usr_0042",
+        movie_id=OTHER_MOVIE_ID,
+        rating=5,
+        text="Actualizo la reseña semilla con fecha futura.",
+    )
+
+    outcome = await upsert_review(db, submit, T0, "Ana")
+
+    assert outcome is UpsertOutcome.UPDATED
+    stored = await db.reviews.find_one({"user_id": "usr_0042", "movie_id": OTHER_MOVIE_ID})
+    assert stored["source"] == "user"
+    assert stored["rating"] == 5
+    assert stored["date"] == T0
+
+
+async def test_concurrent_duplicate_key_still_lets_newer_vote_win(db):
+    older = make_submit(rating=2, text="Voto anterior en carrera concurrente.")
+    newer = make_submit(rating=5, text="Voto más nuevo que llega casi a la vez.")
+    real_reviews = db.reviews
+
+    class RacingReviews:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def update_one(self, query, update):
+            self.calls += 1
+            if self.calls == 1:
+                # Simula que el voto viejo se insertó justo después del primer update_one.
+                await upsert_review(db, older, T0, "Ana")
+                return await real_reviews.update_one({"_id": "__never__"}, update)
+            return await real_reviews.update_one(query, update)
+
+        def __getattr__(self, name: str):
+            return getattr(real_reviews, name)
+
+    class RacingDb:
+        reviews = RacingReviews()
+
+    outcome = await upsert_review(RacingDb(), newer, T0 + timedelta(seconds=1), "Ana")
+
+    assert outcome is UpsertOutcome.UPDATED
+    stored = await db.reviews.find_one({"user_id": "usr_0042", "movie_id": MOVIE_ID})
+    assert stored["rating"] == 5
+    assert stored["interaction_id"] == str(newer.interaction_id)
+
+
 async def test_record_result_is_idempotent(db):
     submit = make_submit()
 

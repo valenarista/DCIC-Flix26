@@ -113,6 +113,16 @@ class ChatService:
                     intent = item[1]
                 else:
                     yield item
+        except PyMongoError as exc:
+            logger.error("chat genre lookup failed: %s", type(exc).__name__)
+            yield format_sse(
+                "error",
+                ChatErrorEvent(
+                    code="CATALOG_UNAVAILABLE",
+                    message="No se pudo consultar el catálogo en este momento",
+                ),
+            )
+            return
         except LlmUnavailableError as exc:
             logger.error("chat intent failed, llm unavailable: %s", exc)
             yield format_sse(
@@ -151,6 +161,8 @@ class ChatService:
                     ),
                 )
                 return
+            if retrieval.degraded:
+                logger.info("chat retrieval degraded to mongodb")
 
         yield format_sse("status", ChatStatusEvent(stage="generating"))
         messages = build_generation_messages(request.message, request.history, intent, retrieval)

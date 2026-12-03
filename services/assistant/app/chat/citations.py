@@ -12,8 +12,10 @@ from app.chat.schemas import CandidateMovie
 # Margen suficiente para retener `\n\nCITED:` aunque llegue repartido en tokens cortos.
 TAIL_HOLD = 20
 
-_CITED_START_RE = re.compile(r"(?:\r?\n|\s)*CITED\s*:", re.IGNORECASE)
-_CITED_VALUE_RE = re.compile(r"(?:^|\r?\n|\s)CITED\s*:\s*([^\r\n]*)", re.IGNORECASE)
+# En mayúsculas admite separador de espacio o salto de línea; en minúsculas exige salto
+# de línea previo para no truncar palabras en inglés como "excited:" o "as cited:".
+_CITED_START_RE = re.compile(r"(?:(?:\r?\n)+\s*(?i:cited)|(?:\r?\n|\s)*(?<!\w)CITED)\s*:")
+_CITED_VALUE_RE = re.compile(r"(?:(?:\r?\n)+\s*(?i:cited)|(?:^|\r?\n|\s)CITED)\s*:\s*([^\r\n]*)")
 _NONE_VALUES = {"none", "ninguna", "ninguno", "-", "n/a", ""}
 
 

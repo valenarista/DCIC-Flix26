@@ -45,6 +45,15 @@ def test_stream_filter_flushes_everything_when_cited_line_is_absent():
     assert emitted == raw
 
 
+def test_stream_filter_does_not_truncate_words_containing_cited():
+    raw = "I am excited: this film, as cited: a true gem.\n\ncited: 1\n"
+    filt = CitationStreamFilter()
+    emitted = "".join(filt.feed(ch) for ch in raw) + filt.finish()
+
+    assert emitted == "I am excited: this film, as cited: a true gem."
+    assert extract_cited_movies(filt.full_text, [M1, M3]) == [M1]
+
+
 def test_extract_cited_movies_reads_valid_indices_and_ignores_hallucinations():
     text = "Mirá Dark City y The Matrix.\nCITED: 3, 1, 99, 3"
     cited = extract_cited_movies(text, [M1, M2, M3])

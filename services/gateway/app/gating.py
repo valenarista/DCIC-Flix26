@@ -23,9 +23,16 @@ def require_feature(feature: Feature, message: str) -> Callable[[Request], Await
             state = await read_state(request.app.state.db)
         except PyMongoError as exc:
             raise ApiError(
-                503, "STATE_UNAVAILABLE", "No se pudo leer el estado del sistema"
+                503,
+                "STATE_UNAVAILABLE",
+                "No se pudo leer el estado del sistema",
+                headers={"Retry-After": RETRY_AFTER_SECONDS},
             ) from exc
-        if not getattr(build_status(state).features, feature):
+        hub = getattr(request.app.state, "status_hub", None)
+        # Durante la gracia inicial del warm start el hub informa INDEXING mientras el
+        # recomendador abre el puerto: la API bloquea con el mismo criterio.
+        recommender_alive = None if hub is not None and hub.starting_up() else True
+        if not getattr(build_status(state, recommender_alive=recommender_alive).features, feature):
             raise ApiError(
                 503,
                 "CATALOG_NOT_READY",

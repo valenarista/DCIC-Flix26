@@ -8,6 +8,7 @@ from fastapi import FastAPI
 from app.chat import router as chat
 from app.chat.pipeline import ChatService
 from app.config import Settings
+from app.errors import register_error_handlers
 from app.routers import health
 from app.translate import router as translate
 from app.translate.translator import Translator
@@ -43,6 +44,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(title="DCIC-Flix26 assistant", lifespan=lifespan)
 app.add_middleware(RequestIdMiddleware)
+register_error_handlers(app)
 app.include_router(health.router)
 app.include_router(translate.router)
 app.include_router(chat.router)

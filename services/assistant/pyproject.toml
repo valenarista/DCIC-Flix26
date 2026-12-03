@@ -18,9 +18,11 @@ dev = ["pytest==9.2.0"]
 [tool.uv.sources]
 dcicflix-shared = { path = "../../shared" }
 
-# uvicorn lo ejecuta el CMD del Dockerfile, no se importa.
+# uvicorn lo ejecuta el CMD del Dockerfile, no se importa. Los 404 de ruteo los lanza la
+# HTTPException de starlette (no la de fastapi), que errors.py importa de ahí.
 [tool.deptry]
 known_first_party = ["app"]
 
 [tool.deptry.per_rule_ignores]
 DEP002 = ["uvicorn"]
+DEP003 = ["starlette"]

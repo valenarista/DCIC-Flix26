@@ -52,3 +52,8 @@ def register_error_handlers(app: FastAPI) -> None:
     async def handle_http_error(_: Request, exc: StarletteHTTPException) -> JSONResponse:
         code = "NOT_FOUND" if exc.status_code == 404 else "HTTP_ERROR"
         return error_response(exc.status_code, code, str(exc.detail))
+
+    @app.exception_handler(Exception)
+    async def handle_unexpected_error(_: Request, exc: Exception) -> JSONResponse:
+        logger.exception("unhandled gateway error: %s", type(exc).__name__)
+        return error_response(500, "INTERNAL_ERROR", "Error interno del servidor")

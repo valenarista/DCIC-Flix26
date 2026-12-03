@@ -118,6 +118,7 @@ def _cleanup_app_state():
     if client is not None:
         asyncio.run(client.aclose())
     app.state.db = None
+    app.state.status_hub = None
     app.state.recommender_client = None
     app.state.recommender_down_until = 0.0
 
@@ -208,6 +209,21 @@ def test_similar_movies_are_proxied_and_unknown_movie_is_404(calls):
 
 def test_recommendations_are_blocked_before_ready(calls):
     client = _client(INDEXING, _recommender_ok(calls))
+    response = client.get("/api/recommendations/users/usr_0042")
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "CATALOG_NOT_READY"
+    assert response.headers["Retry-After"] == "10"
+    assert calls == []
+
+
+def test_recommendations_are_blocked_during_warm_start_grace_window(calls):
+    class StartingHub:
+        def starting_up(self) -> bool:
+            return True
+
+    app.state.status_hub = StartingHub()
+    client = _client(READY, _recommender_ok(calls))
     response = client.get("/api/recommendations/users/usr_0042")
 
     assert response.status_code == 503

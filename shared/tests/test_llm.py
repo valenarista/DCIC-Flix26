@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator
 import httpx
 import pytest
 from pydantic import BaseModel, ConfigDict, Field
+from pymongo.errors import PyMongoError
 
 from dcicflix_shared import llm
 from dcicflix_shared.config import LlmSettings
@@ -238,6 +239,22 @@ async def test_stale_cache_entry_is_replaced():
     assert (await client.complete(Rating, **CALL)).rating == 4
     assert len(requests) == 1
     assert cache.docs[key]["response"] == {"rating": 4, "confidence": 0.7}
+
+
+async def test_cache_mongo_errors_fall_through_to_the_provider():
+    class BrokenCache:
+        async def find_one(self, _query: dict) -> dict | None:
+            raise PyMongoError("mongo down")
+
+        async def replace_one(self, _query: dict, _document: dict, upsert: bool) -> None:
+            raise PyMongoError("mongo down")
+
+    client, requests = make_client(
+        [chat_response('{"rating": 4, "confidence": 0.8}')], BrokenCache()
+    )
+    result = await client.complete(Rating, **CALL)
+    assert result == Rating(rating=4, confidence=0.8)
+    assert len(requests) == 1
 
 
 def test_cache_key_changes_with_every_component():

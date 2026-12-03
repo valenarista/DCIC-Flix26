@@ -17,6 +17,7 @@ import httpx
 from pydantic import BaseModel, Field, ValidationError
 from pymongo.asynchronous.collection import AsyncCollection
 from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.errors import PyMongoError
 
 from dcicflix_shared.config import LlmSettings
 from dcicflix_shared.contracts.llm import LlmCacheEntry
@@ -302,7 +303,12 @@ class LlmClient:
     async def _read_cache[T: BaseModel](self, key: str, response_model: type[T]) -> T | None:
         if self._cache is None:
             return None
-        document = await self._cache.find_one({"_id": key})
+        try:
+            document = await self._cache.find_one({"_id": key})
+        except PyMongoError as exc:
+            # La caché es una optimización: un corte de Mongo no debe abortar la inferencia.
+            logger.warning("llm cache read failed (%s), bypassing cache", type(exc).__name__)
+            return None
         if document is None:
             return None
         try:
@@ -327,4 +333,7 @@ class LlmClient:
             created_at=datetime.now(UTC),
         )
         document = {"_id": key, **entry.model_dump(exclude={"id"})}
-        await self._cache.replace_one({"_id": key}, document, upsert=True)
+        try:
+            await self._cache.replace_one({"_id": key}, document, upsert=True)
+        except PyMongoError as exc:
+            logger.warning("llm cache write failed (%s), ignoring", type(exc).__name__)

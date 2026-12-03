@@ -16,8 +16,8 @@ from pymongo.errors import PyMongoError
 
 from app.config import Settings
 from app.errors import ApiError
+from app.gating import RETRY_AFTER_SECONDS, require_feature
 from app.schemas import MovieSummary, Recommendation, RecommendationList
-from app.status import build_status
 from dcicflix_shared.contracts.recommender import (
     RecommendedItem,
     SimilarMoviesResponse,
@@ -25,7 +25,6 @@ from dcicflix_shared.contracts.recommender import (
 )
 from dcicflix_shared.logging import correlation_id_var
 from dcicflix_shared.middleware import REQUEST_ID_HEADER
-from dcicflix_shared.state import read_state
 
 # El recommender responde desde memoria en milisegundos: si tarda más de esto está
 # caído o reiniciando, y conviene degradar a populares antes que colgar la página.
@@ -33,7 +32,6 @@ RECOMMENDER_TIMEOUT = httpx.Timeout(1.0, connect=0.5)
 # Con el recommender caído cada intento paga el timeout de conexión (~0,5 s medidos):
 # después de una falla se va directo a populares durante unos segundos.
 CIRCUIT_OPEN_SECONDS = 5.0
-RETRY_AFTER_SECONDS = "10"
 FALLBACK_MIN_VOTES = 1000
 FALLBACK_PROJECTION = {"title": 1, "year": 1, "genres": 1, "poster": 1, "imdb": 1}
 FALLBACK_REASON = "Popular en el catálogo"
@@ -53,26 +51,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         yield
 
 
-async def require_recommendations(request: Request) -> None:
-    """Segunda capa del bloqueo por fase (§4.3): la UI deshabilita, la API rechaza."""
-    try:
-        state = await read_state(request.app.state.db)
-    except PyMongoError as exc:
-        raise ApiError(503, "STATE_UNAVAILABLE", "No se pudo leer el estado del sistema") from exc
-    if not build_status(state).features.recommendations:
-        raise ApiError(
-            503,
-            "CATALOG_NOT_READY",
-            "Las recomendaciones se habilitan cuando el catálogo y el modelo están listos",
-            headers={"Retry-After": RETRY_AFTER_SECONDS},
-        )
-
-
 router = APIRouter(
     prefix="/api/recommendations",
     tags=["recommendations"],
     lifespan=lifespan,
-    dependencies=[Depends(require_recommendations)],
+    dependencies=[
+        Depends(
+            require_feature(
+                "recommendations",
+                "Las recomendaciones se habilitan cuando el catálogo y el modelo están listos",
+            )
+        )
+    ],
 )
 
 TopK = Annotated[int, Query(ge=1, le=50)]
@@ -152,7 +142,10 @@ async def _popular_from_catalog(
             docs = await cursor.to_list(length=k)
     except PyMongoError as exc:
         raise ApiError(
-            503, "RECOMMENDER_UNAVAILABLE", "No hay recomendaciones disponibles por ahora"
+            503,
+            "RECOMMENDER_UNAVAILABLE",
+            "No hay recomendaciones disponibles por ahora",
+            headers={"Retry-After": RETRY_AFTER_SECONDS},
         ) from exc
 
     items = []
