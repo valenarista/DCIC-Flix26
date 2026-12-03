@@ -27,7 +27,7 @@ Diez contenedores, cada uno con una responsabilidad. MongoDB y RabbitMQ usan sus
 | Servicio | Responsabilidad |
 |---|---|
 | `mongo` | Dataset crudo, catálogo limpio, auditoría, estado del sistema y cachés del LLM |
-| `rabbitmq` | Broker de comandos (votos) y eventos (catálogo listo, voto persistido, progreso) |
+| `rabbitmq` | Broker de comandos (votos) y eventos (catálogo listo, voto persistido, recomendador listo) |
 | `ollama` / `ollama-init` | LLM local; `ollama-init` descarga el modelo solo si no está en el volumen |
 | `curator` | Agente de curación: diagnostica el crudo, sanea, imputa ratings con el LLM, audita y publica el catálogo limpio. Es un job: en warm start termina en un segundo |
 | `ingest-worker` | Consume los votos de RabbitMQ y los persiste de forma idempotente |
@@ -48,7 +48,7 @@ flowchart LR
     IW -->|upsert de la reseña| DB
     IW -->|interaction.persisted| MQ
     CU[curator] -->|lee el crudo, escribe limpio y auditoría| DB
-    CU -->|catalog.cleaned, curation.progress| MQ
+    CU -->|catalog.cleaned| MQ
     CU -->|imputación de ratings| OL[ollama]
     MQ -->|catalog.cleaned, interaction.persisted| RE
     RE -->|recommender.ready| MQ
@@ -127,7 +127,7 @@ Los votos nunca van de la interfaz a la base. El gateway publica `interaction.su
 | Exchange | Tipo | Uso |
 |---|---|---|
 | `dcicflix.commands` | direct | `interaction.submit` → cola `ingest.interactions` |
-| `dcicflix.events` | topic | `catalog.cleaned`, `curation.progress`, `interaction.persisted`, `recommender.ready` |
+| `dcicflix.events` | topic | `catalog.cleaned`, `interaction.persisted`, `recommender.ready` |
 | `dcicflix.dlx` | direct | Mensajes inválidos o que agotaron reintentos → `ingest.interactions.dlq` |
 
 Garantías para no perder votos:

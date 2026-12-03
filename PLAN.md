@@ -100,7 +100,7 @@ flowchart LR
     IW -->|upsert de reseña| DB
     IW -->|interaction.persisted| MQ
     CU[curator<br/>agente de curación] -->|lee crudo, escribe limpio y auditoría| DB
-    CU -->|catalog.cleaned, curation.progress| MQ
+    CU -->|catalog.cleaned| MQ
     CU -->|imputación de ratings| OL[ollama<br/>LLM local]
     MQ -->|catalog.cleaned, interaction.persisted| RE
     RE -->|lee catálogo limpio, escribe estado| DB
@@ -420,7 +420,7 @@ sequenceDiagram
     Note over C: curación pendiente, arranca diagnóstico y saneamiento
     F->>G: GET /api/status
     G-->>F: phase=CURATING, sin recs ni votos
-    C->>M: progreso en system_state y curation.progress
+    C->>M: progreso en system_state
     C->>M: escribe colecciones limpias y audit_events
     C->>M: catalog.active=clean, curation.status=done
     C->>Q: catalog.cleaned
@@ -532,7 +532,6 @@ APIs internas (no expuestas al navegador):
 |---|---|---|
 | `interaction.submit` | gateway | `interaction_id`, `user_id`, `movie_id`, `rating`, `text` |
 | `interaction.persisted` | ingest-worker | `interaction_id`, `user_id`, `movie_id`, `rating`, `op` (`created`/`updated`) |
-| `curation.progress` | curator | `run_id`, `step`, `done`, `total` |
 | `catalog.cleaned` | curator | `run_id`, `catalog_version`, `counts` |
 | `recommender.ready` | recommender | `model_version`, `catalog_version`, `trained_at`, `metrics` |
 
@@ -682,7 +681,7 @@ Cada regla es una función pura con tests unitarios (fixture sucio → resultado
 - Prompt de sistema con rúbrica explícita de 1 a 5 estrellas y *few-shot* con reseñas reales del dataset (una por estrella, elegidas automáticamente entre las que tienen rating).
 - Salida estructurada `{"rating": 1-5, "confidence": 0-1, "rationale": "≤ 25 palabras"}` usando el soporte de JSON schema de Ollama; validación Pydantic; hasta 2 reintentos; si sigue fallando, la reseña queda `unresolved` (auditada, excluida del entrenamiento).
 - Temperatura 0, concurrencia configurable (2–4), caché en `llm_cache`: si el curator se reinicia, no repite inferencias.
-- Progreso publicado en `system_state` y `curation.progress` (“312/480”), visible en el banner y en `/audit`.
+- Progreso publicado en `system_state` (“312/842”), visible en el banner y en `/audit`.
 
 **Calibración (lo que convierte “usamos un LLM” en “medimos al LLM”).** Tomamos una muestra estratificada de reseñas *con* rating conocido (N configurable, por defecto 100), ocultamos el rating y le pedimos al LLM que lo infiera. Reportamos exactitud exacta, exactitud ±1, MAE y matriz de confusión. Lo usamos en la semana 2 para elegir modelo y versión de prompt, y lo mostramos en `/audit`.
 
@@ -806,11 +805,11 @@ Ejemplos de aceptación: “Recomendame una película de ciencia ficción de los
 
 ```
 dcic-flix26/
-├── README.md                    # entregable técnico (se completa al final)
-├── PLAN.md                      # este documento (luego pasa a docs/)
+├── README.md                    # entregable técnico
+├── PLAN.md                      # este documento
 ├── AGENTS.md                    # convenciones para humanos y asistentes de IA
 ├── docker-compose.yml
-├── docker-compose.dev.yml       # solo desarrollo: puertos de debug, UI de RabbitMQ (no existe aún; se crea cuando haga falta)
+├── docker-compose.dev.yml       # solo desarrollo: puerto local de Ollama y L01_TEXT_LIMIT
 ├── .env.example                 # opcional: el sistema funciona sin .env
 ├── .editorconfig  .gitignore  .dockerignore  .pre-commit-config.yaml
 ├── pyproject.toml               # config común de ruff y pytest
@@ -833,18 +832,17 @@ dcic-flix26/
 │   │   ├── Dockerfile  pyproject.toml  uv.lock
 │   │   ├── app/
 │   │   │   ├── main.py  config.py
-│   │   │   ├── routers/         # catalog, status, interactions, recommendations, audit, assistant
-│   │   │   └── adapters/        # raw_catalog.py: lectura tolerante del crudo
+│   │   │   ├── routers/         # catalog, status, interactions, recommendations, audit, translate, assistant
+│   │   │   └── adapters/        # catalog.py: lectura unificada de crudo y limpio
 │   │   └── tests/
 │   ├── ingest-worker/           # misma plantilla
 │   ├── curator/
 │   │   └── app/
-│   │       ├── pipeline.py  diagnosis.py  audit.py  calibration.py
+│   │       ├── pipeline.py  diagnosis.py  curation.py  publication.py  imputation.py  calibration.py
 │   │       ├── rules/movies/    # m01_title.py … m09_rated.py: detector + tratamiento
-│   │       ├── rules/reviews/   # r01_date.py … r08_user.py
-│   │       └── llm/imputation.py
+│   │       └── rules/reviews/   # r01_date.py … r08_user.py, l01_rating.py
 │   ├── recommender/
-│   │   └── app/                 # training/, serving/, eval/
+│   │   └── app/                 # catalog.py, popularity.py, content.py, collaborative.py, hybrid.py, model.py, lifecycle.py, eval.py
 │   └── assistant/
 │       └── app/                 # translate/, chat/
 ├── frontend/
@@ -929,13 +927,13 @@ En el gateway cada uno agrega su propio router: C arma el esqueleto, catálogo, 
 - [x] **M2** SVD, co-visualización, fusión híbrida, MMR y explicaciones. *(`collaborative.py` + `hybrid.py`: SVD con CV 3-fold, co-visualización con shrinkage, fusión adaptativa con α(n), MMR λ=0,75 y explicaciones por componente dominante)*
 - [x] **M2** Consumo de `interaction.persisted`: fold-in del usuario y reentrenamiento periódico en proceso separado con swap atómico. *(`model.py` + `lifecycle.py`: ridge cerrado en milisegundos y reentrenamiento en `ProcessPoolExecutor` cada 100 votos o 30 min)*
 - [x] **M2** Router de recomendaciones en el gateway + carruseles en la UI. *(proxy con fallback a populares de MongoDB en `DEGRADED` + carruseles "Recomendadas para vos" y "Similares" con explicaciones)*
-- [x] **M2** Evaluación offline reproducible con tabla comparativa. *(`python -m app.eval`: split temporal 80/20 por usuario; SVD RMSE 0,7789 vs. 0,8895 de la media global; híbrido con 19,07 % de cobertura y 0,956 de diversidad)*
+- [x] **M2** Evaluación offline reproducible con tabla comparativa. *(`python -m app.eval`: split temporal 80/20 por usuario; en el clon limpio sobre L01 completo, SVD RMSE 0,7834 vs. 0,8971 de la media global; híbrido con 18,98 % de cobertura y 0,956 de diversidad)*
 - [x] **M2→M3** Chat RAG (intención → retrieval → generación en streaming) + widget. *(PRs #38, #39, #40 y fix de grounding: SSE con etapas y heartbeats cada 15 s, retrieval combinado MongoDB + recommender con degradación, citas validadas y tarjetas clicables)*
 - [x] **M3** `bench_latency.py` (p95 por endpoint vía nginx) y sección del README. *(p95 5,2 y 6,5 ms en máquina de desarrollo; 23,9 y 11,6 ms en notebook WSL2; secciones de recomendador y chat agregadas al README)*
 
 #### Integrante C — Plataforma, mensajería y frontend (`Fede`)
 
-- [ ] **M0** Repo: estructura, `AGENTS.md`, pre-commit, CI, plantilla de PR, tablero y milestones. *(hecho salvo el tablero y los milestones de GitHub; el CI se confirma al abrir el PR de M0)*
+- [x] **M0** Repo: estructura, `AGENTS.md`, pre-commit, CI, plantilla de PR, tablero y milestones. *(hecho salvo el tablero y los milestones de GitHub, que no hicieron falta; CI operativo desde M0)*
 - [x] **M0** *Walking skeleton*: los diez servicios en versión mínima con redes y healthchecks; `docker compose up --build` levanta todo.
 - [x] **M0** `shared/`: config, logging, mongo, messaging (`declare_topology`), state.
 - [x] **M0** OpenAPI inicial del gateway con respuestas stub.

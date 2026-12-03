@@ -39,15 +39,6 @@ class InteractionPersisted(BaseModel):
     op: Literal["created", "updated"]
 
 
-class CurationProgress(BaseModel):
-    TYPE: ClassVar[str] = "curation.progress"
-
-    run_id: str
-    step: str
-    done: int
-    total: int
-
-
 class CatalogCleaned(BaseModel):
     TYPE: ClassVar[str] = "catalog.cleaned"
 

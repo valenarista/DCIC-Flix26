@@ -120,7 +120,7 @@ python scripts/resilience_test.py
 Probar en <http://localhost:8080> simulando la revisión docente:
 
 1. **Catálogo y navegación (`/`):**
-   - Búsqueda por título, filtro por género, rango de años, ordenamiento y paginación.
+   - Búsqueda por título, filtro por género, ordenamiento y paginación.
    - Comprobar placeholder limpio (título + año) en películas con póster roto.
    - Comprobar en DevTools vista móvil (~375 px) y escritorio: buscador, filtros y carruseles usables sin desbordes.
 2. **Selector de usuario y recomendaciones:**
