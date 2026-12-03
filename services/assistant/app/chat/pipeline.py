@@ -113,16 +113,6 @@ class ChatService:
                     intent = item[1]
                 else:
                     yield item
-        except PyMongoError as exc:
-            logger.error("chat genre lookup failed: %s", type(exc).__name__)
-            yield format_sse(
-                "error",
-                ChatErrorEvent(
-                    code="CATALOG_UNAVAILABLE",
-                    message="No se pudo consultar el catálogo en este momento",
-                ),
-            )
-            return
         except LlmUnavailableError as exc:
             logger.error("chat intent failed, llm unavailable: %s", exc)
             yield format_sse(

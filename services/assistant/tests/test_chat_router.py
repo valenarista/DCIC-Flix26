@@ -327,15 +327,30 @@ def test_assistant_returns_standard_json_errors_for_404_and_500():
     assert crash.json()["error"]["code"] == "INTERNAL_ERROR"
 
 
-def test_chat_emits_catalog_unavailable_when_mongo_fails_on_genre_lookup():
+def test_chat_emits_catalog_unavailable_when_mongo_fails_on_retrieval():
     class BrokenMovies:
         async def distinct(self, _field: str) -> list[str]:
+            raise PyMongoError("mongo down")
+
+        def find(self, _query: dict, _projection: dict | None = None):
             raise PyMongoError("mongo down")
 
     class BrokenDb:
         movies = BrokenMovies()
 
-    ollama = _FakeChatOllama("{}", [])
+    intent = json.dumps(
+        {
+            "intent": "recommend",
+            "genres": ["Drama"],
+            "year_from": None,
+            "year_to": None,
+            "search_query": "drama",
+            "mentioned_titles": [],
+            "people": [],
+            "language": "es",
+        }
+    )
+    ollama = _FakeChatOllama(intent, [])
     app.state.chat = ChatService(ollama.client(), BrokenDb(), _recommender_client())
     response = TestClient(app).post("/chat", json={"message": "Recomendame un drama"})
 
