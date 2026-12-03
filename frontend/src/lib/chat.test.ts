@@ -4,6 +4,7 @@ import {
   buildChatHistory,
   CHAT_HISTORY_LIMIT,
   CHAT_MESSAGE_MAX,
+  CHAT_TURN_MAX,
   chatInputProblem,
   createSseParser,
   stageLabel,
@@ -40,6 +41,14 @@ describe("chat helpers", () => {
       "turno 6",
       "turno 7",
     ]);
+  });
+
+  it("trunca turnos que superan el máximo del contrato para evitar 422", () => {
+    const history = buildChatHistory([
+      { id: "long", role: "assistant", content: `  ${"x".repeat(CHAT_TURN_MAX + 500)}  ` },
+    ]);
+
+    expect(history).toEqual([{ role: "assistant", content: "x".repeat(CHAT_TURN_MAX) }]);
   });
 
   it("describe las etapas del RAG en español", () => {

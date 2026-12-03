@@ -3,9 +3,11 @@ from uuid import uuid4
 
 import pytest
 from aio_pika.exceptions import ChannelInvalidStateError, DeliveryError
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pymongo.errors import ServerSelectionTimeoutError
 
+from app.errors import register_error_handlers
 from app.main import app
 from app.routers import interactions
 from dcicflix_shared.contracts.messages import Envelope, InteractionSubmit
@@ -55,6 +57,7 @@ class FakeDatabase:
 def _cleanup_app_state():
     yield
     app.state.db = None
+    app.state.status_hub = None
     app.state.channel = None
 
 
@@ -234,3 +237,33 @@ def test_database_outage_is_a_503_with_retry_after():
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "DATABASE_UNAVAILABLE"
     assert response.headers["Retry-After"] == "10"
+
+
+def test_vote_is_blocked_during_warm_start_grace_window(publish):
+    class StartingHub:
+        def starting_up(self) -> bool:
+            return True
+
+    app.state.status_hub = StartingHub()
+    client = _client(READY)
+
+    response = client.post("/api/interactions", json=VOTE)
+
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "CATALOG_NOT_READY"
+    assert response.headers["Retry-After"] == "10"
+    publish.assert_not_awaited()
+
+
+def test_unhandled_error_returns_standard_json_500():
+    broken_app = FastAPI()
+    register_error_handlers(broken_app)
+
+    @broken_app.get("/boom")
+    async def boom() -> None:
+        raise RuntimeError("boom")
+
+    response = TestClient(broken_app, raise_server_exceptions=False).get("/boom")
+
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "INTERNAL_ERROR"

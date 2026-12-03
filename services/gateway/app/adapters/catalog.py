@@ -158,7 +158,7 @@ class CatalogReader:
             .limit(size)
         )
         items = [to_summary(doc) async for doc in cursor]
-        total = await self._movies.count_documents(query)
+        total = await self._movies.count_documents(query, collation=TITLE_COLLATION)
         return Page(items=items, page=page, size=size, total=total)
 
     async def list_genres(self) -> list[str]:

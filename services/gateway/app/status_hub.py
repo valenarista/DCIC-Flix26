@@ -89,7 +89,7 @@ class StatusHub:
 
     def _interval(self) -> float:
         if self.current is not None and (
-            self.current.phase is Phase.DEGRADED or self._starting_up()
+            self.current.phase is Phase.DEGRADED or self.starting_up()
         ):
             return self._degraded_poll_interval_s
         return self._poll_interval_s
@@ -100,7 +100,7 @@ class StatusHub:
         if derive_phase(state) is Phase.READY:
             alive = await self._recommender_responds()
             self._recommender_answered |= alive
-            if not alive and self._starting_up():
+            if not alive and self.starting_up():
                 alive = None
         status = build_status(state, recommender_alive=alive)
         if status != self.current:
@@ -108,7 +108,7 @@ class StatusHub:
             self._publish(status)
         return status
 
-    def _starting_up(self) -> bool:
+    def starting_up(self) -> bool:
         return not self._recommender_answered and time.monotonic() < self._grace_ends_at
 
     async def _recommender_responds(self) -> bool:

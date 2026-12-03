@@ -2,6 +2,7 @@ import type { ChatRole, ChatStage, ChatStreamEvent, ChatTurn, MovieSummary } fro
 
 export const CHAT_HISTORY_LIMIT = 6;
 export const CHAT_MESSAGE_MAX = 1000;
+export const CHAT_TURN_MAX = 2000;
 
 export const SUGGESTED_PROMPTS: readonly string[] = [
   "Recomendame una película de ciencia ficción de los 90 con un giro inesperado",
@@ -33,7 +34,7 @@ export function buildChatHistory(messages: readonly ChatMessage[]): ChatTurn[] {
   return messages
     .filter((msg) => !msg.streaming && !msg.error && msg.content.trim().length > 0)
     .slice(-CHAT_HISTORY_LIMIT)
-    .map((msg) => ({ role: msg.role, content: msg.content.trim() }));
+    .map((msg) => ({ role: msg.role, content: msg.content.trim().slice(0, CHAT_TURN_MAX) }));
 }
 
 export function stageLabel(stage: ChatStage | null | undefined): string {

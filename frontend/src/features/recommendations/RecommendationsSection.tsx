@@ -44,7 +44,9 @@ function Recommendations({ userId, userName }: { userId: string; userName: strin
     <div className="space-y-6">
       {data.fallback && (
         <p className="max-w-prose text-sm text-fog">
-          Todavía no tenemos historial de {userName}: te mostramos las más populares.
+          {data.model_version === null
+            ? "El recomendador no está disponible: te mostramos las más populares."
+            : `Todavía no tenemos historial de ${userName}: te mostramos las más populares.`}
         </p>
       )}
       {featured && (

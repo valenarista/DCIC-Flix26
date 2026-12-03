@@ -151,6 +151,8 @@ class ChatService:
                     ),
                 )
                 return
+            if retrieval.degraded:
+                logger.info("chat retrieval degraded to mongodb")
 
         yield format_sse("status", ChatStatusEvent(stage="generating"))
         messages = build_generation_messages(request.message, request.history, intent, retrieval)
