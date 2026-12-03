@@ -50,6 +50,9 @@ export function StatusBanner() {
 
 function Transitional({ status, phase }: { status: SystemStatus; phase: Exclude<Phase, "READY"> }) {
   const progress = status.curation.progress;
+  const failed = phase === "CURATING" && status.curation.status === "failed";
+  const loadingModel = phase === "INDEXING" && status.recommender.status === "ready";
+  const label = failed ? "Reanudando" : loadingModel ? "Cargando" : LABELS[phase];
 
   return (
     <div className={STRIP}>
@@ -59,15 +62,15 @@ function Transitional({ status, phase }: { status: SystemStatus; phase: Exclude<
             <span className="inline-flex items-center gap-1.5">
               <span
                 aria-hidden="true"
-                className="h-1.5 w-1.5 animate-pulse rounded-full bg-tungsten motion-reduce:animate-none"
+                className={`h-1.5 w-1.5 rounded-full bg-tungsten ${failed ? "" : "animate-pulse motion-reduce:animate-none"}`}
               />
-              {LABELS[phase]}
+              {label}
             </span>
           </Badge>
           <span>{status.message}</span>
         </p>
         {phase === "CURATING" && progress !== null && (
-          <div className="progress-live">
+          <div className={failed ? undefined : "progress-live"}>
             <progress value={progress} max={1} aria-label="Avance de la curación" />
           </div>
         )}

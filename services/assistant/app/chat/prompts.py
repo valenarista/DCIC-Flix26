@@ -141,7 +141,11 @@ _COMPARE_RE = re.compile(
     r"\b(en comun|compar\w*|diferencia\w*|similitud\w*|versus|vs\.?|in common|compare)\b"
 )
 _SIMILAR_RE = re.compile(r"\b(parecid\w*|similar\w*|como|estilo|like)\b")
-_SHORT_DECADE_RE = re.compile(r"\b(?:de\s+los\s+|los\s+|')?([2-9]0)s?\b")
+# Exige marcador explícito ("de los 90", "los 80", "años 90", "'90s", "90s") para no
+# confundir cantidades como "90 minutos" o "20 comedias" con décadas.
+_SHORT_DECADE_RE = re.compile(
+    r"(?:\b(?:de\s+los|los|anos|decada\s+del?)\s+|')([2-9]0)s?\b|\b([2-9]0)s\b"
+)
 _FULL_DECADE_RE = re.compile(r"\b(19[2-9]0|20[0-2]0)s\b")
 _YEAR_RE = re.compile(r"\b(19\d{2}|20[0-2]\d)\b")
 _WORD_RE = re.compile(r"[a-z0-9]+")
@@ -308,7 +312,7 @@ def _extract_decade_start(folded_message: str) -> int | None:
     if full_decade := _FULL_DECADE_RE.search(folded_message):
         return int(full_decade.group(1))
     if short_decade := _SHORT_DECADE_RE.search(folded_message):
-        return 1900 + int(short_decade.group(1))
+        return 1900 + int(short_decade.group(1) or short_decade.group(2))
     return None
 
 
@@ -385,13 +389,8 @@ def fallback_intent(message: str, catalog_genres: Collection[str]) -> ChatIntent
 
     year_from: int | None = None
     year_to: int | None = None
-    if full_decade := _FULL_DECADE_RE.search(folded):
-        start = int(full_decade.group(1))
-        year_from, year_to = start, start + 9
-    elif short_decade := _SHORT_DECADE_RE.search(folded):
-        decade = int(short_decade.group(1))
-        start = 1900 + decade
-        year_from, year_to = start, start + 9
+    if (decade_start := _extract_decade_start(folded)) is not None:
+        year_from, year_to = decade_start, decade_start + 9
     else:
         years = [int(y) for y in _YEAR_RE.findall(folded) if YEAR_MIN <= int(y) <= YEAR_MAX]
         if len(years) == 1:

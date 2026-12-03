@@ -269,6 +269,21 @@ def test_normalize_and_fallback_intent_map_spanish_genres_and_decades():
     assert fb.language == "es"
 
 
+def test_fallback_intent_does_not_confuse_quantities_with_decades():
+    catalog_genres = {"Comedy", "Drama", "Sci-Fi"}
+    duration = fallback_intent("Recomendame una película de 90 minutos", catalog_genres)
+    assert (duration.year_from, duration.year_to) == (None, None)
+
+    count = fallback_intent("Dame 20 comedias buenas", catalog_genres)
+    assert (count.year_from, count.year_to) == (None, None)
+
+    explicit = fallback_intent("90s sci-fi", catalog_genres)
+    assert (explicit.year_from, explicit.year_to) == (1990, 1999)
+
+    apostrophe = fallback_intent("Best '70s dramas", catalog_genres)
+    assert (apostrophe.year_from, apostrophe.year_to) == (1970, 1979)
+
+
 def test_normalize_intent_drops_hallucinated_entities_and_completes_decade():
     catalog_genres = {"Sci-Fi", "Action"}
     message = "Recomendame una película de ciencia ficción de los 90 con un giro inesperado"
